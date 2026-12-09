@@ -23,7 +23,7 @@ export function Layout({ children }: { children: ReactNode }) {
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-40 border-b border-hairline bg-canvas/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-40 border-b border-hairline bg-canvas/95 backdrop-blur-sm print:hidden">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-6">
             <Link
@@ -138,7 +138,7 @@ export function Layout({ children }: { children: ReactNode }) {
         {children}
       </main>
 
-      <footer className="border-t border-hairline bg-surface/60">
+      <footer className="border-t border-hairline bg-surface/60 print:hidden">
         <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-12 lg:px-8">
           <div className="md:col-span-6">
             <div className="flex items-center gap-2">

@@ -7,8 +7,11 @@ import {
   Check,
   CheckCircle2,
   ClipboardCopy,
+  ExternalLink,
   ListChecks,
+  Mail,
   MapPin,
+  Printer,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
@@ -23,6 +26,7 @@ import type {
   PersistedReportDetail,
   SignedEvidenceUrlResponse,
 } from "../types/civic";
+import { resolveMunicipalRoute } from "../utils/civicRouting";
 
 const VERIFICATION_DISPLAY: Record<
   DeterministicVerificationStatus,
@@ -159,6 +163,12 @@ export function IncidentDetailsPage() {
   const actionSteps = ai.recommended_next_steps ?? [];
   const isChecklistUnlocked =
     report.verification_status === "evidence_sufficient";
+  const municipalRoute = resolveMunicipalRoute(
+    report.category,
+    report.city,
+    report.locality,
+    report.state,
+  );
 
   const toggleStep = (idx: number) => {
     setCheckedSteps((prev) => ({ ...prev, [idx]: !prev[idx] }));
@@ -221,15 +231,29 @@ export function IncidentDetailsPage() {
     }
   };
 
+  const mailtoSubject = `[CivicBridge ${report.report_reference}] ${report.title}`;
+  const mailtoHref = `mailto:${municipalRoute.publicEmail ?? ""}?subject=${encodeURIComponent(mailtoSubject)}&body=${encodeURIComponent(buildEscalationNotice())}`;
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
-      <Link
-        to="/dashboard"
-        className="inline-flex items-center gap-1.5 text-sm text-muted-ink hover:text-ink"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        Back to Persisted Reports
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <Link
+          to="/dashboard"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-ink hover:text-ink"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Back to Persisted Reports
+        </Link>
+
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="inline-flex items-center gap-1.5 rounded-editorial border border-hairline bg-surface px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-alt"
+        >
+          <Printer className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+          Print / Save Dossier PDF
+        </button>
+      </div>
 
       {/* Header */}
       <div className="mt-6 flex flex-col justify-between gap-4 border-b border-hairline pb-6 sm:flex-row sm:items-start">
@@ -557,6 +581,107 @@ export function IncidentDetailsPage() {
               municipal filing portal. Any copied notice is for citizen or
               reviewer follow-up only.
             </p>
+          </section>
+
+          {/* 4. Smart Municipal Routing & Assisted Dispatch */}
+          <section className="rounded-editorial border border-hairline bg-surface p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
+                <Building2 className="h-4 w-4" aria-hidden="true" />
+                Municipal Routing &amp; Assisted Dispatch
+              </div>
+              <span className="font-mono text-[11px] text-muted-ink">
+                {isChecklistUnlocked ? "Ready for citizen dispatch" : "Gated until verified"}
+              </span>
+            </div>
+
+            <dl className="mt-4 space-y-2 text-xs">
+              <div>
+                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                  Matched Authority
+                </dt>
+                <dd className="mt-0.5 text-sm font-semibold text-ink">
+                  {municipalRoute.authorityName}
+                </dd>
+              </div>
+              <div>
+                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                  Responsible Department
+                </dt>
+                <dd className="mt-0.5 font-medium text-ink">
+                  {municipalRoute.departmentName}
+                </dd>
+              </div>
+              {municipalRoute.publicHelpline && (
+                <div>
+                  <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                    Public Helpline
+                  </dt>
+                  <dd className="mt-0.5 font-mono text-ink">
+                    {municipalRoute.publicHelpline}
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                  Official Grievance Portal
+                </dt>
+                <dd className="mt-0.5 text-ink">{municipalRoute.portalName}</dd>
+              </div>
+            </dl>
+
+            <p className="mt-3 text-xs text-muted-ink">
+              {municipalRoute.coverageNote}
+            </p>
+
+            {!isChecklistUnlocked && (
+              <p className="mt-3 rounded-editorial border border-amber-700/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:border-amber-400/40 dark:text-amber-300">
+                Assisted dispatch is unlocked only after deterministic
+                verification reaches <code>evidence_sufficient</code>.
+              </p>
+            )}
+
+            <div className="mt-4 flex flex-wrap gap-3 print:hidden">
+              {isChecklistUnlocked ? (
+                <>
+                  <a
+                    href={mailtoHref}
+                    className="inline-flex items-center gap-1.5 rounded-editorial bg-accent px-4 py-2 text-xs font-medium transition-opacity hover:opacity-90"
+                  >
+                    <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                    Prepare Email Dispatch
+                  </a>
+                  <a
+                    href={municipalRoute.portalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-editorial border border-hairline bg-canvas px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-alt"
+                  >
+                    Open Official Portal
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </a>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-editorial bg-accent px-4 py-2 text-xs font-medium opacity-50"
+                  >
+                    <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                    Prepare Email Dispatch
+                  </button>
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-editorial border border-hairline bg-canvas px-4 py-2 text-xs font-medium text-ink opacity-50"
+                  >
+                    Open Official Portal
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </>
+              )}
+            </div>
           </section>
         </div>
 

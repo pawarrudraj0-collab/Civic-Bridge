@@ -76,3 +76,24 @@
     border-color: var(--cb-border);
   }
 }
+
+@media print {
+  html,
+  body {
+    background-color: #ffffff !important;
+    color: #151817 !important;
+  }
+
+  .bg-canvas,
+  .bg-surface,
+  .bg-surface-alt {
+    background-color: #ffffff !important;
+    color: #151817 !important;
+  }
+
+  .text-ink,
+  .text-muted-ink,
+  .text-accent {
+    color: #151817 !important;
+  }
+}

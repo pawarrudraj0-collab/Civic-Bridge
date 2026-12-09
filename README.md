@@ -14,7 +14,7 @@ Citizen grievances across Indian municipalities arrive as fragmented text and un
 
 CivicBridge enforces a **strict epistemic boundary** between four distinct stages:
 
-1. **AI Extraction (`gemini-2.5-flash`):** Parses unstructured text and/or photographs into structured JSON (`category`, `incident_type`, `severity`, `user_provided_facts` vs. `visual_observations`, `missing_information`, `uncertainties`), while treating all citizen input as untrusted data.
+1. **AI Extraction (`gemini-3-flash-preview`):** Parses unstructured text and/or photographs into structured JSON (`category`, `incident_type`, `severity`, `user_provided_facts` vs. `visual_observations`, `missing_information`, `uncertainties`), while treating all citizen input as untrusted data.
 2. **Deterministic Verification (Rule-Based Python Engine):** Independently audits completeness (category, description, state/city/locality, observation date, visual relevance), detects internal contradictions, and runs conservative duplicate candidate matching against stored PostgreSQL records—without calling an LLM.
 3. **Human Review Required:** Every report carries `human_review_required: true` and an explicit lifecycle state (`draft`, `needs_information`, `awaiting_human_review`, `archived`).
 4. **No Fake Official Claims:** CivicBridge explicitly states that neither AI extraction nor deterministic completeness checks constitute proof of real-world authenticity or official municipal acceptance.
@@ -64,8 +64,8 @@ Copy `.env.example` to `.env` in the repository root (never commit `.env`):
 | Variable | Description | Default |
 |---|---|---|
 | `GEMINI_API_KEY` | Google Gemini API key (backend only) | `""` |
-| `GEMINI_MODEL` | Multimodal Gemini model identifier | `gemini-2.5-flash` |
-| `GEMINI_TIMEOUT_SECONDS` | Gemini request timeout (seconds) | `30` |
+| `GEMINI_MODEL` | Multimodal Gemini model identifier (falls back to `gemini-2.5-flash` on 503/504) | `gemini-3-flash-preview` |
+| `GEMINI_TIMEOUT_SECONDS` | Gemini request timeout (seconds) | `45` |
 | `SUPABASE_URL` | Supabase project HTTPS URL (backend only) | `""` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key (backend only) | `""` |
 | `SUPABASE_STORAGE_BUCKET` | Private Supabase Storage bucket name | `civic-evidence` |
@@ -86,7 +86,7 @@ python -m venv .venv
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 # macOS/Linux:        source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8080
+uvicorn app.main:app --reload --port 8000
 ```
 
 ### 3. Frontend
@@ -95,7 +95,7 @@ cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` (proxies `/api` to `http://127.0.0.1:8080`).
+Open `http://localhost:5173` (proxies `/api` to `http://127.0.0.1:8000` when `VITE_API_BASE_URL` is unset).
 
 ### 4. Automated Tests & Checks
 ```bash
@@ -123,7 +123,7 @@ gcloud run deploy civicbridge \
   --region asia-south1 \
   --allow-unauthenticated \
   --port 8080 \
-  --set-env-vars "APP_ENV=production,GEMINI_MODEL=gemini-2.5-flash,SUPABASE_STORAGE_BUCKET=civic-evidence" \
+  --set-env-vars "APP_ENV=production,GEMINI_MODEL=gemini-3-flash-preview,SUPABASE_STORAGE_BUCKET=civic-evidence" \
   --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest,SUPABASE_URL=SUPABASE_URL:latest,SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:latest"
 ```
 

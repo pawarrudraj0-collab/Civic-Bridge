@@ -403,6 +403,15 @@ class SupabaseReportRepository:
                 total_pages=total_pages,
             )
         except Exception as exc:
+            err_text = str(exc)
+            if "416" in err_text or "PGRST103" in err_text or "Requested Range Not Satisfiable" in err_text:
+                return PaginatedReportsResponse(
+                    items=[],
+                    total=0,
+                    page=page,
+                    page_size=page_size,
+                    total_pages=1,
+                )
             logger.warning("Failed to list reports from Supabase")
             raise AppError(
                 message="Unable to retrieve civic reports.",

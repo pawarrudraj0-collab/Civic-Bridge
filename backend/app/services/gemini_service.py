@@ -19,6 +19,8 @@ from app.schemas.report import (
 
 logger = logging.getLogger("civicbridge.gemini")
 
+FALLBACK_GEMINI_MODEL = "gemini-2.5-flash"
+
 SYSTEM_INSTRUCTION = """You are CivicBridge's structured civic incident extraction engine for India.
 Your sole role is to extract structured, factual, and cautious civic incident intelligence from citizen-submitted text and/or photographs.
 
@@ -87,7 +89,45 @@ class GeminiService:
             )
 
         # Never log or expose api_key
-        return genai.Client(api_key=api_key)
+        timeout_ms = max(1000, int(self._settings.gemini_timeout_seconds * 1000))
+        return genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=timeout_ms),
+        )
+
+    async def _invoke_model(
+        self,
+        client: Any,
+        model_name: str,
+        contents: List[Any],
+        config: types.GenerateContentConfig,
+    ) -> Any:
+        """Execute a single generate_content call under the configured timeout."""
+        return await asyncio.wait_for(
+            asyncio.to_thread(
+                client.models.generate_content,
+                model=model_name,
+                contents=contents,
+                config=config,
+            ),
+            timeout=self._settings.gemini_timeout_seconds,
+        )
+
+    @staticmethod
+    def _should_retry_with_fallback(exc: Exception, primary_model: str) -> bool:
+        if primary_model == FALLBACK_GEMINI_MODEL:
+            return False
+        if isinstance(exc, asyncio.TimeoutError):
+            return True
+        if isinstance(exc, genai_errors.APIError):
+            code = getattr(exc, "code", None)
+            status_text = str(getattr(exc, "status", "") or "").upper()
+            return (
+                code in (503, 504)
+                or "DEADLINE_EXCEEDED" in status_text
+                or "UNAVAILABLE" in status_text
+            )
+        return False
 
     async def analyze_incident(
         self,
@@ -112,11 +152,12 @@ class GeminiService:
             temperature=0.1,
         )
 
+        primary_model = self._settings.gemini_model
         logger.info(
             "Invoking Gemini extraction",
             extra={
                 "extra_fields": {
-                    "model": self._settings.gemini_model,
+                    "model": primary_model,
                     "has_text": bool(payload.description and payload.description.strip()),
                     "has_image": has_image,
                 }
@@ -124,24 +165,47 @@ class GeminiService:
         )
 
         try:
-            response = await asyncio.wait_for(
-                asyncio.to_thread(
-                    client.models.generate_content,
-                    model=self._settings.gemini_model,
-                    contents=contents,
-                    config=config,
-                ),
-                timeout=self._settings.gemini_timeout_seconds,
-            )
-        except asyncio.TimeoutError as exc:
-            logger.warning("Gemini request timed out")
-            raise AppError(
-                message="The AI analysis request timed out. Please try again.",
-                code="AI_TIMEOUT",
-                status_code=503,
-            ) from exc
-        except genai_errors.APIError as exc:
-            raise self._map_api_error(exc) from exc
+            response = await self._invoke_model(client, primary_model, contents, config)
+        except (asyncio.TimeoutError, genai_errors.APIError) as exc:
+            if self._should_retry_with_fallback(exc, primary_model):
+                logger.warning(
+                    "Primary Gemini model timed out or unavailable; retrying with fallback model",
+                    extra={
+                        "extra_fields": {
+                            "primary_model": primary_model,
+                            "fallback_model": FALLBACK_GEMINI_MODEL,
+                        }
+                    },
+                )
+                try:
+                    response = await self._invoke_model(
+                        client, FALLBACK_GEMINI_MODEL, contents, config
+                    )
+                except asyncio.TimeoutError as fallback_exc:
+                    logger.warning("Gemini fallback request timed out")
+                    raise AppError(
+                        message="The AI analysis request timed out. Please try again.",
+                        code="AI_TIMEOUT",
+                        status_code=503,
+                    ) from fallback_exc
+                except genai_errors.APIError as fallback_exc:
+                    raise self._map_api_error(fallback_exc) from fallback_exc
+                except OSError as fallback_exc:
+                    logger.warning("Network error communicating with Gemini fallback")
+                    raise AppError(
+                        message="Unable to reach the upstream AI service due to a network error.",
+                        code="AI_UPSTREAM_ERROR",
+                        status_code=502,
+                    ) from fallback_exc
+            elif isinstance(exc, asyncio.TimeoutError):
+                logger.warning("Gemini request timed out")
+                raise AppError(
+                    message="The AI analysis request timed out. Please try again.",
+                    code="AI_TIMEOUT",
+                    status_code=503,
+                ) from exc
+            else:
+                raise self._map_api_error(exc) from exc
         except OSError as exc:
             logger.warning("Network error communicating with Gemini")
             raise AppError(
@@ -168,6 +232,12 @@ class GeminiService:
             extra={"extra_fields": {"api_code": code, "api_status": status_text}},
         )
 
+        if code == 504 or "DEADLINE_EXCEEDED" in status_text:
+            return AppError(
+                message="The AI analysis request timed out upstream. Please try again.",
+                code="AI_TIMEOUT",
+                status_code=503,
+            )
         if code == 429 or "RESOURCE_EXHAUSTED" in status_text:
             return AppError(
                 message="AI analysis quota or rate limit exceeded. Please wait a moment and try again.",

@@ -444,3 +444,31 @@ def test_storage_service_unit_signed_url() -> None:
     url = asyncio.run(storage.get_evidence_url(path))
     assert path in fake.uploaded_files
     assert "civic-evidence" in url
+
+
+def test_list_reports_handles_empty_range_416_gracefully() -> None:
+    """PostgREST 416 / PGRST103 out-of-range page returns empty 200 OK instead of 502."""
+    fake = _FakeSupabaseClient()
+    repo = _repo_from_fake(fake)
+
+    def raise_416(*args: object, **kwargs: object) -> object:
+        raise RuntimeError("{'message': 'Requested range not satisfiable', 'code': 'PGRST103'}")
+
+    fake.table = lambda name: SimpleNamespace(
+        select=lambda *a, **kw: SimpleNamespace(
+            order=lambda *a2, **kw2: SimpleNamespace(
+                range=lambda *a3, **kw3: SimpleNamespace(execute=raise_416)
+            )
+        )
+    )
+
+    app.dependency_overrides[get_report_repository] = lambda: repo
+    try:
+        client = TestClient(app)
+        res = client.get("/api/reports?page=2&page_size=10")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["items"] == []
+        assert body["total"] == 0
+    finally:
+        app.dependency_overrides.clear()

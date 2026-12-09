@@ -9,6 +9,15 @@ import type {
   VerifyReportPayload,
 } from "../types/civic";
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "")
+  .trim()
+  .replace(/\/+$/, "");
+
+function apiUrl(path: string): string {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${API_BASE}${normalizedPath}`;
+}
+
 export class ApiClientError extends Error {
   readonly status: number;
   readonly code: string;
@@ -46,7 +55,7 @@ async function parseApiError(
 export async function fetchHealthStatus(
   signal?: AbortSignal,
 ): Promise<HealthResponse> {
-  const response = await fetch("/api/health", {
+  const response = await fetch(apiUrl("/api/health"), {
     method: "GET",
     headers: { Accept: "application/json" },
     signal,
@@ -84,7 +93,7 @@ export async function analyzeReport(
     formData.append("image", payload.image);
   }
 
-  const response = await fetch("/api/reports/analyze", {
+  const response = await fetch(apiUrl("/api/reports/analyze"), {
     method: "POST",
     body: formData,
     signal,
@@ -101,7 +110,7 @@ export async function verifyReport(
   payload: VerifyReportPayload,
   signal?: AbortSignal,
 ): Promise<DeterministicVerificationResponse> {
-  const response = await fetch("/api/reports/verify", {
+  const response = await fetch(apiUrl("/api/reports/verify"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -137,7 +146,7 @@ export async function saveReport(
     formData.append("image", payload.image);
   }
 
-  const response = await fetch("/api/reports", {
+  const response = await fetch(apiUrl("/api/reports"), {
     method: "POST",
     body: formData,
     signal,
@@ -183,7 +192,7 @@ export async function fetchReports(
     query.set("verification_status", params.verificationStatus);
   }
 
-  const response = await fetch(`/api/reports?${query.toString()}`, {
+  const response = await fetch(apiUrl(`/api/reports?${query.toString()}`), {
     method: "GET",
     headers: { Accept: "application/json" },
     signal,
@@ -200,7 +209,9 @@ export async function fetchReportById(
   id: string,
   signal?: AbortSignal,
 ): Promise<PersistedReportDetail> {
-  const response = await fetch(`/api/reports/${encodeURIComponent(id)}`, {
+  const response = await fetch(
+    apiUrl(`/api/reports/${encodeURIComponent(id)}`),
+    {
     method: "GET",
     headers: { Accept: "application/json" },
     signal,
@@ -218,7 +229,7 @@ export async function fetchReportEvidenceUrl(
   signal?: AbortSignal,
 ): Promise<SignedEvidenceUrlResponse> {
   const response = await fetch(
-    `/api/reports/${encodeURIComponent(id)}/evidence`,
+    apiUrl(`/api/reports/${encodeURIComponent(id)}/evidence`),
     {
       method: "GET",
       headers: { Accept: "application/json" },

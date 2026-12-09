@@ -79,7 +79,7 @@ def _make_mock_client(response_obj: object | None = None, side_effect: Exception
 def _settings(api_key: str | None = "test-only-placeholder") -> Settings:
     return Settings(
         GEMINI_API_KEY=api_key,
-        GEMINI_MODEL="gemini-2.5-flash",
+        GEMINI_MODEL="gemini-3-flash-preview",
         GEMINI_TIMEOUT_SECONDS=5.0,
     )
 
@@ -284,7 +284,7 @@ def test_gemini_timeout_returns_503() -> None:
     mock_client.models.generate_content.side_effect = slow_generate
     short_timeout_settings = Settings(
         GEMINI_API_KEY="test-key",
-        GEMINI_MODEL="gemini-2.5-flash",
+        GEMINI_MODEL="gemini-3-flash-preview",
         GEMINI_TIMEOUT_SECONDS=0.05,
     )
     service = GeminiExtractionService(
@@ -339,3 +339,58 @@ def test_gemini_upstream_server_error_returns_502() -> None:
 
     assert response.status_code == 502
     assert response.json()["error"]["code"] == "AI_UPSTREAM_ERROR"
+
+
+def test_gemini_deadline_exceeded_504_returns_503_timeout() -> None:
+    """Upstream Gemini 504 DEADLINE_EXCEEDED maps safely to 503 AI_TIMEOUT."""
+    api_err = genai_errors.ServerError(
+        504,
+        {"error": {"code": 504, "message": "Deadline expired", "status": "DEADLINE_EXCEEDED"}},
+    )
+    mock_client = _make_mock_client(side_effect=api_err)
+    service = GeminiExtractionService(GeminiService(_settings(), client=mock_client))
+
+    app.dependency_overrides[get_extraction_service] = lambda: service
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/api/reports/analyze",
+            data={"description": "Damaged footpath tiles near metro exit."},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "AI_TIMEOUT"
+
+
+def test_gemini_504_triggers_fallback_to_25_flash() -> None:
+    """Primary model 504 DEADLINE_EXCEEDED retries once with gemini-2.5-flash and succeeds."""
+    api_err = genai_errors.ServerError(
+        504,
+        {"error": {"code": 504, "message": "Deadline expired", "status": "DEADLINE_EXCEEDED"}},
+    )
+    fake_json = json.dumps(_sample_ai_payload(consistency_status="not_applicable"))
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = [
+        api_err,
+        SimpleNamespace(text=fake_json, parsed=None),
+    ]
+    service = GeminiExtractionService(GeminiService(_settings(), client=mock_client))
+
+    app.dependency_overrides[get_extraction_service] = lambda: service
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/api/reports/analyze",
+            data={"description": "Damaged footpath tiles near metro exit."},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert mock_client.models.generate_content.call_count == 2
+    first_model = mock_client.models.generate_content.call_args_list[0].kwargs["model"]
+    second_model = mock_client.models.generate_content.call_args_list[1].kwargs["model"]
+    assert first_model == "gemini-3-flash-preview"
+    assert second_model == "gemini-2.5-flash"

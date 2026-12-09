@@ -35,7 +35,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 CivicBridge
               </span>
               <span className="hidden font-mono text-[11px] uppercase tracking-widest text-muted-ink sm:inline">
-                IN · Phase 01
+                IN · Civic Intelligence
               </span>
             </Link>
 
@@ -177,12 +177,11 @@ export function Layout({ children }: { children: ReactNode }) {
 
           <div className="md:col-span-3">
             <h2 className="font-mono text-xs uppercase tracking-wider text-muted-ink">
-              Build Status
+              System Status
             </h2>
             <p className="mt-3 text-xs leading-relaxed text-muted-ink">
-              Phase 01 Foundation Shell. Gemini extraction, deterministic
-              verification, and Supabase persistence are scheduled for
-              subsequent phases.
+              Live multimodal Gemini extraction, deterministic rule
+              verification, and Supabase persistence active.
             </p>
           </div>
         </div>

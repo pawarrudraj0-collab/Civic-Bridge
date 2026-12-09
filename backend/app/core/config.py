@@ -34,9 +34,9 @@ class Settings(BaseSettings):
 
     # Google Gemini API configuration (backend-only)
     gemini_api_key: Optional[str] = Field(default=None, alias="GEMINI_API_KEY")
-    gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
+    gemini_model: str = Field(default="gemini-3-flash-preview", alias="GEMINI_MODEL")
     gemini_timeout_seconds: float = Field(
-        default=30.0, alias="GEMINI_TIMEOUT_SECONDS"
+        default=45.0, alias="GEMINI_TIMEOUT_SECONDS"
     )
 
     # Supabase configuration (backend-only)

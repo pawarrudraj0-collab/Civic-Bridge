@@ -730,6 +730,7 @@ export function AnalysisResults({
                   </p>
                   <Link
                     to={`/reports/${savedReport.id}`}
+                    state={{ initialReport: savedReport }}
                     className="inline-flex items-center gap-1.5 rounded-editorial bg-accent px-4 py-2 text-xs font-medium"
                   >
                     View Saved Incident Dossier

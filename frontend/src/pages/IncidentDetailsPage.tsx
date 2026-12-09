@@ -20,7 +20,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 
 import { fetchReportById, fetchReportEvidenceUrl } from "../services/api";
 import type {
@@ -51,11 +51,24 @@ const VERIFICATION_DISPLAY: Record<
   },
 };
 
+interface LocationState {
+  initialReport?: PersistedReportDetail;
+}
+
 export function IncidentDetailsPage() {
   const { id } = useParams<{ id: string }>();
+  const location = useLocation();
+  const stateInitialReport = (location.state as LocationState | null)
+    ?.initialReport;
+  const matchingInitialReport =
+    stateInitialReport && stateInitialReport.id === id
+      ? stateInitialReport
+      : null;
 
-  const [report, setReport] = useState<PersistedReportDetail | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [report, setReport] = useState<PersistedReportDetail | null>(
+    matchingInitialReport,
+  );
+  const [isLoading, setIsLoading] = useState(!matchingInitialReport);
   const [error, setError] = useState<string | null>(null);
 
   const [signedEvidence, setSignedEvidence] =
@@ -68,32 +81,53 @@ export function IncidentDetailsPage() {
   const [copyError, setCopyError] = useState<string | null>(null);
 
   const loadDetail = useCallback(
-    async (signal?: AbortSignal) => {
+    async (
+      signal?: AbortSignal,
+      shouldApply?: () => boolean,
+      silent = false,
+    ) => {
       if (!id) return;
-      setIsLoading(true);
+      if (!silent) {
+        setIsLoading(true);
+      }
       setError(null);
       try {
         const detail = await fetchReportById(id, signal);
+        if (shouldApply && !shouldApply()) return;
         setReport(detail);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load incident dossier.",
-        );
+        if (shouldApply && !shouldApply()) return;
+        if (!silent) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load incident dossier.",
+          );
+        }
       } finally {
-        setIsLoading(false);
+        if (!shouldApply || shouldApply()) {
+          setIsLoading(false);
+        }
       }
     },
     [id],
   );
 
   useEffect(() => {
+    let isActive = true;
     const controller = new AbortController();
-    void loadDetail(controller.signal);
-    return () => controller.abort();
-  }, [loadDetail]);
+    const hasPreloaded = Boolean(matchingInitialReport);
+    if (!hasPreloaded) {
+      setIsLoading(true);
+    }
+    setError(null);
+    void loadDetail(controller.signal, () => isActive, hasPreloaded);
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
+  }, [loadDetail, matchingInitialReport]);
 
   useEffect(() => {
     if (!id) return;

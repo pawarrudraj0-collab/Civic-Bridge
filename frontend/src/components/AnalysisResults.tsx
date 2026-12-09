@@ -1,0 +1,285 @@
+import {
+  AlertTriangle,
+  Building2,
+  Clock,
+  Edit3,
+  Eye,
+  FileText,
+  HelpCircle,
+  MapPin,
+} from "lucide-react";
+
+import type {
+  AnalysisCategory,
+  AnalysisSeverity,
+  CivicAnalysisResponse,
+  ImageConsistencyStatus,
+} from "../types/civic";
+
+const CATEGORY_DISPLAY: Record<AnalysisCategory, string> = {
+  roads: "Roads",
+  sanitation: "Sanitation",
+  water: "Water",
+  electricity: "Electricity",
+  public_safety: "Public Safety",
+  public_infrastructure: "Public Infrastructure",
+  other: "Other",
+};
+
+const SEVERITY_STYLE: Record<AnalysisSeverity, string> = {
+  low: "border-hairline bg-surface-alt text-ink",
+  medium:
+    "border-amber-700/35 bg-amber-500/10 text-amber-800 dark:border-amber-400/40 dark:text-amber-300",
+  high: "border-red-700/35 bg-red-500/10 text-red-800 dark:border-red-400/40 dark:text-red-300",
+  unknown: "border-hairline bg-surface-alt text-muted-ink",
+};
+
+const CONSISTENCY_LABEL: Record<ImageConsistencyStatus, string> = {
+  consistent: "Consistent with description",
+  inconsistent: "Inconsistent with description",
+  unclear: "Unclear / insufficient context",
+  not_applicable: "Not applicable (no image)",
+};
+
+interface AnalysisResultsProps {
+  result: CivicAnalysisResponse;
+  onEditResubmit: () => void;
+}
+
+export function AnalysisResults({
+  result,
+  onEditResubmit,
+}: AnalysisResultsProps) {
+  const hasAnyLocation =
+    Boolean(result.location.state) ||
+    Boolean(result.location.city) ||
+    Boolean(result.location.locality);
+
+  return (
+    <section
+      aria-label="Gemini structured analysis results"
+      className="space-y-6 rounded-editorial border border-hairline bg-surface p-6"
+    >
+      {/* Mandatory Verification Status Notice */}
+      <div
+        role="status"
+        className="flex flex-col justify-between gap-3 rounded-editorial border border-amber-700/35 bg-amber-500/10 px-4 py-3 sm:flex-row sm:items-center dark:border-amber-400/40"
+      >
+        <div className="flex items-start gap-2.5">
+          <Clock
+            className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="text-sm font-semibold text-ink">
+              AI analysis complete — independent verification pending.
+            </p>
+            <p className="font-mono text-xs text-muted-ink">
+              Processing status: {result.processing_status}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onEditResubmit}
+          className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-editorial border border-hairline bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-alt sm:self-auto"
+        >
+          <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+          Edit &amp; Resubmit
+        </button>
+      </div>
+
+      {/* Title, Category, Severity */}
+      <div className="border-b border-hairline pb-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-editorial border border-hairline bg-canvas px-2.5 py-0.5 font-mono text-xs text-accent">
+            {CATEGORY_DISPLAY[result.category]}
+          </span>
+          <span className="font-mono text-xs text-muted-ink">
+            Type: {result.incident_type}
+          </span>
+          <span
+            className={`rounded-editorial border px-2.5 py-0.5 font-mono text-xs uppercase ${SEVERITY_STYLE[result.severity]}`}
+          >
+            Severity: {result.severity}
+          </span>
+        </div>
+        <h2 className="mt-3 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
+          {result.title}
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted-ink">
+          {result.description}
+        </p>
+      </div>
+
+      {/* User-provided Location & Suggested Department */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-editorial border border-hairline bg-canvas p-4">
+          <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted-ink">
+            <MapPin className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            User-Provided Location
+          </div>
+          {hasAnyLocation ? (
+            <dl className="mt-2.5 space-y-1 text-sm">
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted-ink">State:</dt>
+                <dd className="font-medium text-ink">
+                  {result.location.state ?? "Not provided"}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted-ink">City:</dt>
+                <dd className="font-medium text-ink">
+                  {result.location.city ?? "Not provided"}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-muted-ink">Locality:</dt>
+                <dd className="font-medium text-ink">
+                  {result.location.locality ?? "Not provided"}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="mt-2 text-sm text-muted-ink">
+              No location fields were provided.
+            </p>
+          )}
+        </div>
+
+        <div className="rounded-editorial border border-hairline bg-canvas p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted-ink">
+              <Building2 className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+              Suggested Department
+            </span>
+            <span className="font-mono text-[11px] text-muted-ink">
+              {result.suggested_department.confirmed ? "Confirmed" : "Unconfirmed"}
+            </span>
+          </div>
+          <p className="mt-2.5 text-sm font-semibold text-ink">
+            {result.suggested_department.name}
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-ink">
+            {result.suggested_department.reason}
+          </p>
+        </div>
+      </div>
+
+      {/* Separated Facts vs Visual Observations */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-editorial border border-hairline p-4">
+          <h3 className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted-ink">
+            <FileText className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            User-Provided Facts
+          </h3>
+          {result.user_provided_facts.length === 0 ? (
+            <p className="mt-2 text-xs text-muted-ink">
+              No specific written facts extracted.
+            </p>
+          ) : (
+            <ul className="mt-2.5 list-disc space-y-1.5 pl-4 text-sm text-ink">
+              {result.user_provided_facts.map((fact, idx) => (
+                <li key={`fact-${idx}`}>{fact}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-editorial border border-hairline p-4">
+          <h3 className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted-ink">
+            <Eye className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            Visual Observations (AI)
+          </h3>
+          {result.visual_observations.length === 0 ? (
+            <p className="mt-2 text-xs text-muted-ink">
+              No visual observations (no image provided or none discernible).
+            </p>
+          ) : (
+            <ul className="mt-2.5 list-disc space-y-1.5 pl-4 text-sm text-ink">
+              {result.visual_observations.map((obs, idx) => (
+                <li key={`vis-${idx}`}>{obs}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      {/* Image Consistency */}
+      <div className="rounded-editorial border border-hairline bg-canvas p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-mono text-xs uppercase tracking-wider text-muted-ink">
+            Image-Description Consistency
+          </h3>
+          <span className="font-mono text-xs font-medium text-accent">
+            {CONSISTENCY_LABEL[result.image_consistency.status]}
+          </span>
+        </div>
+        <p className="mt-2 text-sm text-ink">
+          {result.image_consistency.explanation}
+        </p>
+      </div>
+
+      {/* Missing Information & Recommended Next Steps */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-editorial border border-hairline p-4">
+          <h3 className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted-ink">
+            <AlertTriangle
+              className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
+              aria-hidden="true"
+            />
+            Missing Information
+          </h3>
+          {result.missing_information.length === 0 ? (
+            <p className="mt-2 text-xs text-muted-ink">
+              No obvious missing fields flagged at extraction stage.
+            </p>
+          ) : (
+            <ul className="mt-2.5 list-disc space-y-1.5 pl-4 text-sm text-ink">
+              {result.missing_information.map((item, idx) => (
+                <li key={`missing-${idx}`}>{item}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="rounded-editorial border border-hairline p-4">
+          <h3 className="font-mono text-xs uppercase tracking-wider text-muted-ink">
+            Recommended Next Steps
+          </h3>
+          {result.recommended_next_steps.length === 0 ? (
+            <p className="mt-2 text-xs text-muted-ink">
+              No next steps generated.
+            </p>
+          ) : (
+            <ul className="mt-2.5 list-disc space-y-1.5 pl-4 text-sm text-ink">
+              {result.recommended_next_steps.map((step, idx) => (
+                <li key={`step-${idx}`}>{step}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      {/* Uncertainties & Limitations */}
+      <div className="rounded-editorial border border-hairline bg-surface-alt p-4">
+        <h3 className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted-ink">
+          <HelpCircle className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+          Uncertainties &amp; Evidence Limitations
+        </h3>
+        {result.uncertainties.length === 0 ? (
+          <p className="mt-2 text-xs text-muted-ink">
+            AI extraction cannot independently verify location, timestamp, or
+            authenticity.
+          </p>
+        ) : (
+          <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted-ink">
+            {result.uncertainties.map((item, idx) => (
+              <li key={`unc-${idx}`}>{item}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

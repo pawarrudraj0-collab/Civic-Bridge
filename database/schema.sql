@@ -1,0 +1,11 @@
+-- CivicBridge Database Schema (Placeholder)
+--
+-- NOTE: Full database schema, indexes, RLS policies, and migrations
+-- for Supabase PostgreSQL will be implemented in Phase 04.
+--
+-- Planned core entities:
+--   - civic_reports: raw citizen submission metadata, location, and status
+--   - report_evidence: uploaded photograph references and integrity metadata
+--   - extracted_intelligence: structured JSON output from Gemini extraction
+--   - verification_assessments: deterministic completeness & consistency checks
+--   - report_activity_logs: audit trail of status transitions and actions

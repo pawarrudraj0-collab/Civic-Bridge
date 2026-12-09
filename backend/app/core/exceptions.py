@@ -74,7 +74,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             extra={"extra_fields": {"path": request.url.path}},
         )
         return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=422,
             content={
                 "error": {
                     "code": "VALIDATION_ERROR",

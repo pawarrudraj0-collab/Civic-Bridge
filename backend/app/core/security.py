@@ -1,8 +1,8 @@
-"""HTTP security headers middleware for CivicBridge."""
+"""Pure ASGI HTTP security headers middleware for CivicBridge."""
 
-from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
-from starlette.requests import Request
-from starlette.responses import Response
+from typing import List, Tuple
+
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
@@ -17,25 +17,39 @@ CONTENT_SECURITY_POLICY = (
     "object-src 'none'"
 )
 
+_BASE_SECURITY_HEADERS: List[Tuple[bytes, bytes]] = [
+    (b"x-content-type-options", b"nosniff"),
+    (b"x-frame-options", b"DENY"),
+    (b"referrer-policy", b"strict-origin-when-cross-origin"),
+    (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
+]
+_CSP_HEADER = (b"content-security-policy", CONTENT_SECURITY_POLICY.encode("latin-1"))
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
-    """Attach hardened security headers to every HTTP response."""
 
-    async def dispatch(
-        self, request: Request, call_next: RequestResponseEndpoint
-    ) -> Response:
-        response = await call_next(request)
-        response.headers.setdefault("X-Content-Type-Options", "nosniff")
-        response.headers.setdefault("X-Frame-Options", "DENY")
-        response.headers.setdefault(
-            "Referrer-Policy", "strict-origin-when-cross-origin"
-        )
-        response.headers.setdefault(
-            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
-        )
-        # Allow Swagger/ReDoc assets on /api/docs and /api/redoc without weakening app CSP
-        if not request.url.path.startswith(("/api/docs", "/api/redoc")):
-            response.headers.setdefault(
-                "Content-Security-Policy", CONTENT_SECURITY_POLICY
-            )
-        return response
+class SecurityHeadersMiddleware:
+    """Pure ASGI middleware attaching security headers without BaseHTTPMiddleware buffering."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path: str = scope.get("path", "")
+        include_csp = not path.startswith(("/api/docs", "/api/redoc"))
+
+        async def send_with_security_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                existing_keys = {k.lower() for k, _ in headers}
+                for key, value in _BASE_SECURITY_HEADERS:
+                    if key not in existing_keys:
+                        headers.append((key, value))
+                if include_csp and b"content-security-policy" not in existing_keys:
+                    headers.append(_CSP_HEADER)
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_with_security_headers)

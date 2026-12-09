@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 from typing import Any, List, Optional
 
 from google import genai
@@ -67,6 +68,12 @@ def build_user_prompt(payload: CivicAnalysisInput, has_image: bool) -> str:
         "</untrusted_citizen_report>",
     ]
     return "\n".join(lines)
+
+
+def _strip_json_fences(raw: str) -> str:
+    cleaned = raw.strip()
+    match = re.match(r"^```(?:json)?\s*(.*?)\s*```$", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    return match.group(1).strip() if match else cleaned
 
 
 class GeminiService:
@@ -197,6 +204,13 @@ class GeminiService:
                         code="AI_UPSTREAM_ERROR",
                         status_code=502,
                     ) from fallback_exc
+                except Exception as fallback_exc:
+                    logger.exception("Unexpected error during Gemini fallback invocation")
+                    raise AppError(
+                        message="Upstream AI analysis failed unexpectedly.",
+                        code="AI_UPSTREAM_ERROR",
+                        status_code=502,
+                    ) from fallback_exc
             elif isinstance(exc, asyncio.TimeoutError):
                 logger.warning("Gemini request timed out")
                 raise AppError(
@@ -232,6 +246,12 @@ class GeminiService:
             extra={"extra_fields": {"api_code": code, "api_status": status_text}},
         )
 
+        if code == 400 or "INVALID_ARGUMENT" in status_text:
+            return AppError(
+                message="The submitted text or image could not be processed by the AI model. Please ensure the image is a valid, uncorrupted JPEG, PNG, or WebP file.",
+                code="INVALID_AI_INPUT",
+                status_code=400,
+            )
         if code == 504 or "DEADLINE_EXCEEDED" in status_text:
             return AppError(
                 message="The AI analysis request timed out upstream. Please try again.",
@@ -258,11 +278,39 @@ class GeminiService:
 
     def _parse_response(self, response: Any) -> CivicAnalysisExtraction:
         """Validate structured JSON output from Gemini against Pydantic schema."""
-        parsed = getattr(response, "parsed", None)
+        try:
+            parsed = getattr(response, "parsed", None)
+        except Exception as exc:
+            logger.warning("Accessing response.parsed failed")
+            raise AppError(
+                message="AI service returned an unreadable structured response.",
+                code="INVALID_AI_RESPONSE",
+                status_code=422,
+            ) from exc
+
         if isinstance(parsed, CivicAnalysisExtraction):
             return parsed
+        if isinstance(parsed, dict):
+            try:
+                return CivicAnalysisExtraction.model_validate(parsed)
+            except ValidationError as exc:
+                logger.warning("Failed to validate Gemini parsed dict output")
+                raise AppError(
+                    message="AI service returned a malformed structured response that failed schema validation.",
+                    code="INVALID_AI_RESPONSE",
+                    status_code=422,
+                ) from exc
 
-        raw_text = getattr(response, "text", None)
+        try:
+            raw_text = getattr(response, "text", None)
+        except Exception as exc:
+            logger.warning("Accessing response.text failed")
+            raise AppError(
+                message="AI service returned an empty or blocked response.",
+                code="INVALID_AI_RESPONSE",
+                status_code=422,
+            ) from exc
+
         if not raw_text or not isinstance(raw_text, str):
             raise AppError(
                 message="AI service returned an empty or unreadable response.",
@@ -271,7 +319,7 @@ class GeminiService:
             )
 
         try:
-            data = json.loads(raw_text)
+            data = json.loads(_strip_json_fences(raw_text))
             return CivicAnalysisExtraction.model_validate(data)
         except (json.JSONDecodeError, ValidationError) as exc:
             logger.warning("Failed to validate Gemini structured output")

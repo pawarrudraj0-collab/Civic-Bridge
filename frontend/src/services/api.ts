@@ -47,7 +47,9 @@ async function parseApiError(
       code = body.error.code;
     }
   } catch {
-    // Keep default fallback
+    if (response.status >= 500) {
+      message = `${fallbackMessage} (HTTP ${response.status}). Ensure the backend API server is running and check server logs.`;
+    }
   }
   return new ApiClientError(message, response.status, code);
 }

@@ -394,3 +394,93 @@ def test_gemini_504_triggers_fallback_to_25_flash() -> None:
     second_model = mock_client.models.generate_content.call_args_list[1].kwargs["model"]
     assert first_model == "gemini-3-flash-preview"
     assert second_model == "gemini-2.5-flash"
+
+
+def test_analyze_with_actual_webp_payload_and_location_succeeds() -> None:
+    """Regression test: POST /api/reports/analyze handles ~150KB WebP + text + location."""
+    realistic_webp = (
+        b"RIFF\x24\x00\x00\x00WEBP"
+        b"VP8L\x18\x00\x00\x00"
+        b"\x2f\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00"
+        + b"\x00" * 150_000
+    )
+    fake_json = json.dumps(_sample_ai_payload(locality="Indiranagar"))
+    mock_client = _make_mock_client(SimpleNamespace(text=fake_json, parsed=None))
+    service = GeminiExtractionService(GeminiService(_settings(), client=mock_client))
+
+    app.dependency_overrides[get_extraction_service] = lambda: service
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/api/reports/analyze",
+            data={
+                "description": "Overflowing stormwater drain on 12th Main Road Indiranagar.",
+                "state": "Karnataka",
+                "city": "Bengaluru",
+                "locality": "Indiranagar",
+                "observed_at": "2026-12-08",
+            },
+            files={"image": ("evidence.webp", realistic_webp, "image/webp")},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["processing_status"] == "awaiting_verification"
+    assert body["location"]["locality"] == "Indiranagar"
+    assert response.headers.get("x-content-type-options") == "nosniff"
+    call_kwargs = mock_client.models.generate_content.call_args.kwargs
+    assert len(call_kwargs["contents"]) == 2
+    assert call_kwargs["contents"][1].inline_data.mime_type == "image/webp"
+
+
+def test_gemini_fallback_unexpected_error_returns_json_502() -> None:
+    """If fallback invocation raises an unexpected exception, return structured 502 JSON."""
+    api_504 = genai_errors.ServerError(
+        504,
+        {"error": {"code": 504, "message": "Deadline expired", "status": "DEADLINE_EXCEEDED"}},
+    )
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = [
+        api_504,
+        RuntimeError("unexpected fallback boom"),
+    ]
+    service = GeminiExtractionService(GeminiService(_settings(), client=mock_client))
+
+    app.dependency_overrides[get_extraction_service] = lambda: service
+    try:
+        client = TestClient(app, raise_server_exceptions=False)
+        response = client.post(
+            "/api/reports/analyze",
+            data={"description": "Broken drain cover near main road."},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "AI_UPSTREAM_ERROR"
+    assert "unexpected fallback boom" not in response.text
+
+
+def test_gemini_invalid_argument_400_returns_structured_400() -> None:
+    """Gemini 400 INVALID_ARGUMENT returns safe 400 JSON rather than 500/502."""
+    api_400 = genai_errors.ClientError(
+        400,
+        {"error": {"code": 400, "message": "Unable to process input image", "status": "INVALID_ARGUMENT"}},
+    )
+    mock_client = _make_mock_client(side_effect=api_400)
+    service = GeminiExtractionService(GeminiService(_settings(), client=mock_client))
+
+    app.dependency_overrides[get_extraction_service] = lambda: service
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/api/reports/analyze",
+            data={"description": "Broken drain cover near main road."},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_AI_INPUT"

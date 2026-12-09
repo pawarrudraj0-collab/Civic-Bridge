@@ -98,7 +98,75 @@ async def _validate_optional_upload(
     return raw, detected_mime, image.filename
 
 
+def _parse_observed_at(observed_at: Optional[str]) -> Optional[date]:
+    """Parse an optional ISO date string (YYYY-MM-DD) or raise INVALID_INPUT."""
+    if not observed_at or not observed_at.strip():
+        return None
+    try:
+        return date.fromisoformat(observed_at.strip())
+    except ValueError as exc:
+        raise AppError(
+            message="Observation date must be a valid ISO date (YYYY-MM-DD).",
+            code="INVALID_INPUT",
+            status_code=400,
+        ) from exc
+
+
+def _validate_analyze_text_fields(
+    description: Optional[str],
+    state: Optional[str],
+    city: Optional[str],
+    locality: Optional[str],
+) -> tuple[str, Optional[str], Optional[str], Optional[str]]:
+    """Trim and length-check text fields for multimodal incident analysis."""
+    desc_clean = description.strip() if description else ""
+    state_clean = state.strip() if state else None
+    city_clean = city.strip() if city else None
+    locality_clean = locality.strip() if locality else None
+
+    if len(desc_clean) > 4000:
+        raise AppError(
+            message="Incident description must not exceed 4000 characters.",
+            code="INVALID_INPUT",
+            status_code=400,
+        )
+
+    for field_name, val, max_len in (
+        ("state", state_clean, 120),
+        ("city", city_clean, 120),
+        ("locality", locality_clean, 150),
+    ):
+        if val and len(val) > max_len:
+            raise AppError(
+                message=f"Field '{field_name}' exceeds maximum length of {max_len} characters.",
+                code="INVALID_INPUT",
+                status_code=400,
+            )
+
+    return desc_clean, state_clean, city_clean, locality_clean
+
+
+def _parse_submission_payloads(
+    analysis_json: str,
+    verification_json: str,
+) -> tuple[CivicAnalysisResponse, DeterministicVerificationResponse]:
+    """Decode and validate JSON payloads submitted during report persistence."""
+    try:
+        analysis = CivicAnalysisResponse.model_validate(json.loads(analysis_json))
+        verification = DeterministicVerificationResponse.model_validate(
+            json.loads(verification_json)
+        )
+    except (json.JSONDecodeError, ValidationError) as exc:
+        raise AppError(
+            message="Invalid analysis or verification payload.",
+            code="INVALID_INPUT",
+            status_code=400,
+        ) from exc
+    return analysis, verification
+
+
 def _validate_uuid(report_id: str) -> str:
+    """Validate and normalize a UUID path parameter."""
     try:
         return str(uuid.UUID(report_id))
     except ValueError as exc:
@@ -191,41 +259,13 @@ async def analyze_report(
     extraction_service: IncidentExtractionService = Depends(get_extraction_service),
 ) -> CivicAnalysisResponse:
     """Validate multipart submission and extract structured civic intelligence."""
-    desc_clean = description.strip() if description else ""
-    state_clean = state.strip() if state else None
-    city_clean = city.strip() if city else None
-    locality_clean = locality.strip() if locality else None
-
-    if len(desc_clean) > 4000:
-        raise AppError(
-            message="Incident description must not exceed 4000 characters.",
-            code="INVALID_INPUT",
-            status_code=400,
-        )
-
-    for field_name, val, max_len in (
-        ("state", state_clean, 120),
-        ("city", city_clean, 120),
-        ("locality", locality_clean, 150),
-    ):
-        if val and len(val) > max_len:
-            raise AppError(
-                message=f"Field '{field_name}' exceeds maximum length of {max_len} characters.",
-                code="INVALID_INPUT",
-                status_code=400,
-            )
-
-    parsed_observed_at: Optional[date] = None
-    if observed_at and observed_at.strip():
-        try:
-            parsed_observed_at = date.fromisoformat(observed_at.strip())
-        except ValueError as exc:
-            raise AppError(
-                message="Observation date must be a valid ISO date (YYYY-MM-DD).",
-                code="INVALID_INPUT",
-                status_code=400,
-            ) from exc
-
+    desc_clean, state_clean, city_clean, locality_clean = _validate_analyze_text_fields(
+        description=description,
+        state=state,
+        city=city,
+        locality=locality,
+    )
+    parsed_observed_at = _parse_observed_at(observed_at)
     image_bytes, detected_mime, _ = await _validate_optional_upload(image)
 
     if not desc_clean and image_bytes is None:
@@ -297,29 +337,8 @@ async def create_report(
     repository: SupabaseReportRepository = Depends(get_report_repository),
 ) -> PersistedReportDetail:
     """Persist report details, optional private evidence, verification history, and activity."""
-    try:
-        analysis = CivicAnalysisResponse.model_validate(json.loads(analysis_json))
-        verification = DeterministicVerificationResponse.model_validate(
-            json.loads(verification_json)
-        )
-    except (json.JSONDecodeError, ValidationError) as exc:
-        raise AppError(
-            message="Invalid analysis or verification payload.",
-            code="INVALID_INPUT",
-            status_code=400,
-        ) from exc
-
-    parsed_observed_at: Optional[date] = None
-    if observed_at and observed_at.strip():
-        try:
-            parsed_observed_at = date.fromisoformat(observed_at.strip())
-        except ValueError as exc:
-            raise AppError(
-                message="Observation date must be a valid ISO date (YYYY-MM-DD).",
-                code="INVALID_INPUT",
-                status_code=400,
-            ) from exc
-
+    analysis, verification = _parse_submission_payloads(analysis_json, verification_json)
+    parsed_observed_at = _parse_observed_at(observed_at)
     image_bytes, detected_mime, original_filename = await _validate_optional_upload(
         image
     )

@@ -5,23 +5,18 @@ import {
   Building2,
   Calendar,
   Camera,
-  Check,
-  CheckCircle2,
-  ClipboardCopy,
   Copy,
-  ExternalLink,
-  ListChecks,
-  Mail,
   MapPin,
   Printer,
   RotateCcw,
   ShieldAlert,
-  ShieldCheck,
-  XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 
+import { ActionChecklistCard } from "../components/ActionChecklistCard";
+import { MunicipalDispatchCard } from "../components/MunicipalDispatchCard";
+import { VerificationChecksCard } from "../components/VerificationChecksCard";
 import { fetchReportById, fetchReportEvidenceUrl } from "../services/api";
 import type {
   DeterministicVerificationStatus,
@@ -29,6 +24,7 @@ import type {
   SignedEvidenceUrlResponse,
 } from "../types/civic";
 import { resolveMunicipalRoute } from "../utils/civicRouting";
+import { buildEscalationNotice } from "../utils/escalationNotice";
 
 const VERIFICATION_DISPLAY: Record<
   DeterministicVerificationStatus,
@@ -248,56 +244,18 @@ export function IncidentDetailsPage() {
     });
   };
 
-  const buildEscalationNotice = (): string => {
-    const locationParts = [report.locality, report.city, report.state]
-      .filter(Boolean)
-      .join(", ");
-    const facts =
-      (ai.user_provided_facts ?? []).length > 0
-        ? ai.user_provided_facts!.map((f) => `- ${f}`).join("\n")
-        : "- None recorded";
-    const visual =
-      (ai.visual_observations ?? []).length > 0
-        ? ai.visual_observations!.map((v) => `- ${v}`).join("\n")
-        : "- None recorded";
-    const steps =
-      actionSteps.length > 0
-        ? actionSteps
-            .map((s, i) => `${i + 1}. [${checkedSteps[i] ? "x" : " "}] ${s}`)
-            .join("\n")
-        : "1. [ ] Conduct ward-level site inspection";
-
-    return [
-      "CIVIC ESCALATION NOTICE (CITIZEN DOSSIER)",
-      `Reference ID: ${report.report_reference}`,
-      `Title: ${report.title}`,
-      `Category: ${report.category.replace("_", " ")} | Severity: ${report.severity}`,
-      `Location: ${locationParts || "Not specified"}`,
-      `Observation Date: ${report.observed_at ?? "Not provided"}`,
-      `Submitted At: ${new Date(report.created_at).toISOString()}`,
-      `Deterministic Verification Status: ${report.verification_status} (${ver?.overall_result ?? "Pending"})`,
-      `Routed Authority: ${municipalRoute.authorityName} — ${municipalRoute.departmentName}`,
-      "",
-      "Citizen-Reported Description:",
-      report.description,
-      "",
-      "User-Provided Facts:",
-      facts,
-      "",
-      "AI Visual Observations:",
-      visual,
-      "",
-      `Recommended Field & Escalation Checklist (${completedChecklistCount}/${actionSteps.length} completed):`,
-      steps,
-      "",
-      "DISCLAIMER: CivicBridge is an independent civic intelligence tool. This notice summarizes citizen-submitted data and deterministic completeness checks; it is NOT an official municipal filing or government confirmation.",
-    ].join("\n");
-  };
+  const escalationNotice = buildEscalationNotice(
+    report,
+    municipalRoute,
+    actionSteps,
+    checkedSteps,
+    completedChecklistCount,
+  );
 
   const handleCopyEscalationNotice = async () => {
     setCopyError(null);
     try {
-      await navigator.clipboard.writeText(buildEscalationNotice());
+      await navigator.clipboard.writeText(escalationNotice);
       setCopiedNotice(true);
       window.setTimeout(() => setCopiedNotice(false), 2500);
     } catch {
@@ -308,7 +266,7 @@ export function IncidentDetailsPage() {
   };
 
   const mailtoSubject = `[CivicBridge ${report.report_reference}] ${report.title}`;
-  const mailtoHref = `mailto:${municipalRoute.publicEmail ?? ""}?subject=${encodeURIComponent(mailtoSubject)}&body=${encodeURIComponent(buildEscalationNotice())}`;
+  const mailtoHref = `mailto:${municipalRoute.publicEmail ?? ""}?subject=${encodeURIComponent(mailtoSubject)}&body=${encodeURIComponent(escalationNotice)}`;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
@@ -575,270 +533,24 @@ export function IncidentDetailsPage() {
             </div>
           </section>
 
-          {/* 2. Deterministic Validation Results */}
-          {ver && (
-            <section className="rounded-editorial border border-hairline bg-surface p-6">
-              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                2. Deterministic Validation Results
-              </div>
-              <p className="mt-2 text-sm font-medium text-ink">
-                {ver.overall_result}
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-ink">
-                {ver.explanation}
-              </p>
+          {ver && <VerificationChecksCard verification={ver} />}
 
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <div className="rounded-editorial border border-hairline bg-canvas p-3.5">
-                  <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                    Passed Checks ({ver.passed_checks.length})
-                  </p>
-                  <ul className="mt-2 space-y-1 text-xs text-ink">
-                    {ver.passed_checks.map((c) => (
-                      <li key={c} className="flex items-center gap-1.5">
-                        <CheckCircle2
-                          className="h-3.5 w-3.5 text-accent"
-                          aria-hidden="true"
-                        />
-                        {c}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+          <ActionChecklistCard
+            actionSteps={actionSteps}
+            checkedSteps={checkedSteps}
+            isChecklistUnlocked={isChecklistUnlocked}
+            completedCount={completedChecklistCount}
+            copiedNotice={copiedNotice}
+            copyError={copyError}
+            onToggleStep={toggleStep}
+            onCopyNotice={() => void handleCopyEscalationNotice()}
+          />
 
-                <div className="rounded-editorial border border-hairline bg-canvas p-3.5">
-                  <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                    Failed Checks ({ver.failed_checks.length})
-                  </p>
-                  {ver.failed_checks.length === 0 ? (
-                    <p className="mt-2 text-xs text-muted-ink">None</p>
-                  ) : (
-                    <ul className="mt-2 space-y-1 text-xs text-ink">
-                      {ver.failed_checks.map((c) => (
-                        <li key={c} className="flex items-center gap-1.5">
-                          <XCircle
-                            className="h-3.5 w-3.5 text-red-600 dark:text-red-400"
-                            aria-hidden="true"
-                          />
-                          {c}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
-
-              {ver.missing_information.length > 0 && (
-                <div className="mt-4 rounded-editorial border border-amber-700/35 bg-amber-500/10 p-3.5 text-xs dark:border-amber-400/40">
-                  <p className="font-semibold text-ink">Missing Information</p>
-                  <ul className="mt-1 list-disc pl-4 text-muted-ink">
-                    {ver.missing_information.map((m, i) => (
-                      <li key={i}>{m}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* 3. Verified Action Checklist & Escalation Notice */}
-          <section className="rounded-editorial border border-hairline bg-surface p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
-                  <ListChecks className="h-4 w-4" aria-hidden="true" />
-                  Recommended Field &amp; Escalation Checklist
-                  {actionSteps.length > 0 && (
-                    <span className="rounded-editorial border border-hairline bg-canvas px-2 py-0.5 text-[11px] text-ink">
-                      {completedChecklistCount} / {actionSteps.length} completed
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 text-xs text-muted-ink">
-                  {isChecklistUnlocked
-                    ? "Verification checks passed — checklist unlocked for human review and citizen escalation."
-                    : "Checklist is gated for review until missing or conflicting evidence is resolved."}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => void handleCopyEscalationNotice()}
-                aria-label="Copy Civic Escalation Notice to clipboard"
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-editorial bg-accent px-3.5 py-2 text-xs font-medium transition-opacity hover:opacity-90"
-              >
-                {copiedNotice ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                    Copied Escalation Notice
-                  </>
-                ) : (
-                  <>
-                    <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
-                    Copy Civic Escalation Notice
-                  </>
-                )}
-              </button>
-            </div>
-
-            <p className="mt-3 text-[11px] text-muted-ink">
-              Use &ldquo;Copy Civic Escalation Notice&rdquo; to paste this
-              verified dossier (including your checked checklist items) directly
-              into the official municipal portal complaint box or attach it to
-              an email.
-            </p>
-
-            {copyError && (
-              <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-400">
-                {copyError}
-              </p>
-            )}
-
-            {actionSteps.length === 0 ? (
-              <p className="mt-4 text-xs text-muted-ink">
-                No recommended next steps were extracted for this dossier.
-              </p>
-            ) : (
-              <ul className="mt-4 space-y-2.5">
-                {actionSteps.map((step, idx) => {
-                  const checked = Boolean(checkedSteps[idx]);
-                  return (
-                    <li key={`action-${idx}`}>
-                      <label
-                        className={`flex cursor-pointer items-start gap-3 rounded-editorial border border-hairline bg-canvas p-3 text-xs transition-colors hover:bg-surface-alt ${
-                          !isChecklistUnlocked ? "opacity-75" : ""
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleStep(idx)}
-                          className="mt-0.5 h-4 w-4 rounded-editorial border-hairline accent-[var(--cb-accent)]"
-                        />
-                        <span
-                          className={
-                            checked
-                              ? "text-muted-ink line-through"
-                              : "text-ink"
-                          }
-                        >
-                          {step}
-                        </span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-
-            <p className="mt-4 border-t border-hairline pt-3 text-[11px] leading-relaxed text-muted-ink">
-              CivicBridge is an independent intelligence tool, not an official
-              municipal filing portal. Any copied notice is for citizen or
-              reviewer follow-up only.
-            </p>
-          </section>
-
-          {/* 4. Smart Municipal Routing & Assisted Dispatch */}
-          <section className="rounded-editorial border border-hairline bg-surface p-6">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
-              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
-                <Building2 className="h-4 w-4" aria-hidden="true" />
-                Municipal Routing &amp; Assisted Dispatch
-              </div>
-              <span className="font-mono text-[11px] text-muted-ink">
-                {isChecklistUnlocked ? "Ready for citizen dispatch" : "Gated until verified"}
-              </span>
-            </div>
-
-            <dl className="mt-4 space-y-2 text-xs">
-              <div>
-                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                  Matched Authority
-                </dt>
-                <dd className="mt-0.5 text-sm font-semibold text-ink">
-                  {municipalRoute.authorityName}
-                </dd>
-              </div>
-              <div>
-                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                  Responsible Department
-                </dt>
-                <dd className="mt-0.5 font-medium text-ink">
-                  {municipalRoute.departmentName}
-                </dd>
-              </div>
-              {municipalRoute.publicHelpline && (
-                <div>
-                  <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                    Public Helpline
-                  </dt>
-                  <dd className="mt-0.5 font-mono text-ink">
-                    {municipalRoute.publicHelpline}
-                  </dd>
-                </div>
-              )}
-              <div>
-                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                  Official Grievance Portal
-                </dt>
-                <dd className="mt-0.5 text-ink">{municipalRoute.portalName}</dd>
-              </div>
-            </dl>
-
-            <p className="mt-3 text-xs text-muted-ink">
-              {municipalRoute.coverageNote}
-            </p>
-
-            {!isChecklistUnlocked && (
-              <p className="mt-3 rounded-editorial border border-amber-700/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:border-amber-400/40 dark:text-amber-300">
-                Assisted dispatch is unlocked only after deterministic
-                verification reaches <code>evidence_sufficient</code>.
-              </p>
-            )}
-
-            <div className="mt-4 flex flex-wrap gap-3 print:hidden">
-              {isChecklistUnlocked ? (
-                <>
-                  <a
-                    href={mailtoHref}
-                    className="inline-flex items-center gap-1.5 rounded-editorial bg-accent px-4 py-2 text-xs font-medium transition-opacity hover:opacity-90"
-                  >
-                    <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                    Prepare Email Dispatch
-                  </a>
-                  <a
-                    href={municipalRoute.portalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-editorial border border-hairline bg-canvas px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-alt"
-                  >
-                    Open Official Portal
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  </a>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-editorial bg-accent px-4 py-2 text-xs font-medium opacity-50"
-                  >
-                    <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                    Prepare Email Dispatch
-                  </button>
-                  <button
-                    type="button"
-                    disabled
-                    className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-editorial border border-hairline bg-canvas px-4 py-2 text-xs font-medium text-ink opacity-50"
-                  >
-                    Open Official Portal
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </>
-              )}
-            </div>
-          </section>
+          <MunicipalDispatchCard
+            route={municipalRoute}
+            isUnlocked={isChecklistUnlocked}
+            mailtoHref={mailtoHref}
+          />
         </div>
 
         {/* Right Column: Private Evidence & Activity Timeline */}

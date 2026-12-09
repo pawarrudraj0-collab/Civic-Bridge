@@ -143,31 +143,41 @@ class GeminiService:
             )
         return False
 
-    async def analyze_incident(
-        self,
+    @staticmethod
+    def _build_contents(
         payload: CivicAnalysisInput,
-        image_bytes: Optional[bytes] = None,
-        image_mime_type: Optional[str] = None,
-    ) -> CivicAnalysisExtraction:
-        """Send text and/or image bytes through the Gemini fallback cascade."""
-        client = self._get_client()
+        image_bytes: Optional[bytes],
+        image_mime_type: Optional[str],
+    ) -> tuple[List[Any], bool]:
+        """Assemble multimodal Gemini prompt parts from validated inputs."""
         has_image = bool(image_bytes and image_mime_type)
-
         contents: List[Any] = [build_user_prompt(payload, has_image=has_image)]
         if has_image and image_bytes is not None and image_mime_type is not None:
             contents.append(
                 types.Part.from_bytes(data=image_bytes, mime_type=image_mime_type)
             )
+        return contents, has_image
 
-        config = types.GenerateContentConfig(
+    @staticmethod
+    def _build_generation_config() -> types.GenerateContentConfig:
+        """Return structured JSON generation settings for Gemini extraction."""
+        return types.GenerateContentConfig(
             system_instruction=SYSTEM_INSTRUCTION,
             response_mime_type="application/json",
             response_schema=CivicAnalysisExtraction,
             temperature=0.1,
         )
 
+    async def _run_model_cascade(
+        self,
+        client: Any,
+        contents: List[Any],
+        config: types.GenerateContentConfig,
+        has_text: bool,
+        has_image: bool,
+    ) -> Any:
+        """Execute Gemini generation across the configured fallback model cascade."""
         cascade = self._build_model_cascade()
-        response: Any = None
 
         for idx, model_name in enumerate(cascade):
             logger.info(
@@ -177,7 +187,7 @@ class GeminiService:
                         "model": model_name,
                         "attempt": idx + 1,
                         "total_models": len(cascade),
-                        "has_text": bool(payload.description and payload.description.strip()),
+                        "has_text": has_text,
                         "has_image": has_image,
                     }
                 },
@@ -193,7 +203,7 @@ class GeminiService:
                         }
                     },
                 )
-                break
+                return response
             except (asyncio.TimeoutError, genai_errors.APIError) as exc:
                 has_next = idx < len(cascade) - 1
                 if has_next and self._is_retryable_error(exc):
@@ -233,6 +243,29 @@ class GeminiService:
                     status_code=502,
                 ) from exc
 
+        raise AppError(
+            message="No Gemini models configured for extraction.",
+            code="AI_SERVICE_UNAVAILABLE",
+            status_code=503,
+        )
+
+    async def analyze_incident(
+        self,
+        payload: CivicAnalysisInput,
+        image_bytes: Optional[bytes] = None,
+        image_mime_type: Optional[str] = None,
+    ) -> CivicAnalysisExtraction:
+        """Send text and/or image bytes through the Gemini fallback cascade."""
+        client = self._get_client()
+        contents, has_image = self._build_contents(payload, image_bytes, image_mime_type)
+        has_text = bool(payload.description and payload.description.strip())
+        response = await self._run_model_cascade(
+            client=client,
+            contents=contents,
+            config=self._build_generation_config(),
+            has_text=has_text,
+            has_image=has_image,
+        )
         return self._parse_response(response)
 
     def _map_api_error(self, exc: genai_errors.APIError) -> AppError:
@@ -299,6 +332,11 @@ class GeminiService:
                     status_code=422,
                 ) from exc
 
+        return self._parse_text_fallback(response)
+
+    @staticmethod
+    def _parse_text_fallback(response: Any) -> CivicAnalysisExtraction:
+        """Decode JSON text payload when SDK `.parsed` is unavailable."""
         try:
             raw_text = getattr(response, "text", None)
         except Exception as exc:

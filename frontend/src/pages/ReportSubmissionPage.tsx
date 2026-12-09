@@ -1,29 +1,12 @@
-import {
-  AlertCircle,
-  ImagePlus,
-  Loader2,
-  Mic,
-  MicOff,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type DragEvent,
-  type FormEvent,
-} from "react";
+import { AlertCircle, Loader2, RotateCcw } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { AnalysisResults } from "../components/AnalysisResults";
+import { PhotoUploadDropzone } from "../components/PhotoUploadDropzone";
+import { VoiceDictationButton } from "../components/VoiceDictationButton";
 import { INDIAN_STATES } from "../data/demoReports";
 import { analyzeReport } from "../services/api";
 import type { CivicAnalysisResponse } from "../types/civic";
-import { compressImageIfNeeded } from "../utils/imageCompression";
-
-const ACCEPTED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
-const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 interface FormErrors {
   submission?: string;
@@ -32,52 +15,7 @@ interface FormErrors {
   photo?: string;
 }
 
-interface SpeechRecognitionResultAlternativeLike {
-  readonly transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  readonly isFinal: boolean;
-  readonly [index: number]: SpeechRecognitionResultAlternativeLike;
-  readonly length: number;
-}
-
-interface SpeechRecognitionEventLike {
-  readonly resultIndex: number;
-  readonly results: {
-    readonly length: number;
-    readonly [index: number]: SpeechRecognitionResultLike;
-  };
-}
-
-interface SpeechRecognitionErrorEventLike {
-  readonly error: string;
-}
-
-interface SpeechRecognitionInstance {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
-
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === "undefined") return null;
-  const win = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  };
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
-
 export function ReportSubmissionPage() {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const resultsRef = useRef<HTMLDivElement | null>(null);
 
   const [description, setDescription] = useState("");
@@ -88,16 +26,12 @@ export function ReportSubmissionPage() {
 
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [analysisResult, setAnalysisResult] =
     useState<CivicAnalysisResponse | null>(null);
-
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  const [isListening, setIsListening] = useState(false);
   const [dictationNote, setDictationNote] = useState<string | null>(null);
 
   useEffect(() => {
@@ -108,87 +42,39 @@ export function ReportSubmissionPage() {
     };
   }, [photoPreviewUrl]);
 
-  useEffect(() => {
-    return () => {
-      recognitionRef.current?.stop();
-    };
-  }, []);
-
   const todayIso = new Date().toISOString().split("T")[0] ?? "";
 
-  const toggleDictation = () => {
-    setDictationNote(null);
+  const handleTranscriptChunk = (chunk: string) => {
+    setDescription((prev) => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk));
+    setErrors((prev) => ({
+      ...prev,
+      description: undefined,
+      submission: undefined,
+    }));
+  };
 
-    if (isListening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setIsListening(false);
-      return;
+  const removePhoto = () => {
+    if (photoPreviewUrl) {
+      URL.revokeObjectURL(photoPreviewUrl);
     }
+    setPhotoFile(null);
+    setPhotoPreviewUrl(null);
+    setErrors((prev) => ({ ...prev, photo: undefined }));
+  };
 
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      setDictationNote(
-        "Voice dictation is unavailable in this browser. Please type your report or use Chrome/Edge.",
-      );
-      return;
-    }
+  const handleFileAccepted = (file: File, nextPreviewUrl: string) => {
+    setPhotoPreviewUrl((prevUrl) => {
+      if (prevUrl) {
+        URL.revokeObjectURL(prevUrl);
+      }
+      return nextPreviewUrl;
+    });
+    setPhotoFile(file);
+    setErrors((prev) => ({ ...prev, photo: undefined, submission: undefined }));
+  };
 
-    try {
-      const recognition = new Ctor();
-      recognition.lang = "en-IN";
-      recognition.continuous = true;
-      recognition.interimResults = false;
-
-      recognition.onresult = (event: SpeechRecognitionEventLike) => {
-        const parts: string[] = [];
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const item = event.results[i];
-          if (item && item.isFinal && item[0]?.transcript) {
-            parts.push(item[0].transcript.trim());
-          }
-        }
-        const chunk = parts.join(" ").trim();
-        if (chunk) {
-          setDescription((prev) =>
-            prev.trim() ? `${prev.trim()} ${chunk}` : chunk,
-          );
-          setErrors((prev) => ({
-            ...prev,
-            description: undefined,
-            submission: undefined,
-          }));
-        }
-      };
-
-      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
-        setIsListening(false);
-        if (
-          event.error === "not-allowed" ||
-          event.error === "service-not-allowed"
-        ) {
-          setDictationNote(
-            "Microphone permission was denied. Allow microphone access or type your report below.",
-          );
-        } else if (event.error !== "aborted") {
-          setDictationNote(
-            "Voice dictation paused. You can retry or continue typing.",
-          );
-        }
-      };
-
-      recognition.onend = () => {
-        setIsListening(false);
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
-      setIsListening(true);
-    } catch {
-      setIsListening(false);
-      setDictationNote(
-        "Unable to start voice dictation in this browser context.",
-      );
-    }
+  const handleFileError = (message: string) => {
+    setErrors((prev) => ({ ...prev, photo: message }));
   };
 
   const applySamplePreset = (preset: "road_hazard" | "incomplete_garbage") => {
@@ -215,61 +101,6 @@ export function ReportSubmissionPage() {
       setObservationDate("");
       removePhoto();
     }
-  };
-
-  const handleSelectedFile = async (file: File | undefined) => {
-    if (!file) return;
-
-    if (
-      !ACCEPTED_MIME_TYPES.includes(
-        file.type as (typeof ACCEPTED_MIME_TYPES)[number],
-      )
-    ) {
-      setErrors((prev) => ({
-        ...prev,
-        photo: "Unsupported format. Please upload a JPEG, PNG, or WebP image.",
-      }));
-      return;
-    }
-
-    if (file.size > MAX_FILE_BYTES) {
-      setErrors((prev) => ({
-        ...prev,
-        photo: "Image exceeds the 5 MB maximum upload size.",
-      }));
-      return;
-    }
-
-    const preparedFile = await compressImageIfNeeded(file);
-
-    setPhotoPreviewUrl((prevUrl) => {
-      if (prevUrl) {
-        URL.revokeObjectURL(prevUrl);
-      }
-      return URL.createObjectURL(preparedFile);
-    });
-    setPhotoFile(preparedFile);
-    setErrors((prev) => ({ ...prev, photo: undefined, submission: undefined }));
-  };
-
-  const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
-    void handleSelectedFile(event.target.files?.[0]);
-    event.target.value = "";
-  };
-
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setIsDragging(false);
-    void handleSelectedFile(event.dataTransfer.files?.[0]);
-  };
-
-  const removePhoto = () => {
-    if (photoPreviewUrl) {
-      URL.revokeObjectURL(photoPreviewUrl);
-    }
-    setPhotoFile(null);
-    setPhotoPreviewUrl(null);
-    setErrors((prev) => ({ ...prev, photo: undefined }));
   };
 
   const validateForm = (): FormErrors => {
@@ -401,28 +232,10 @@ export function ReportSubmissionPage() {
                 Incident description
               </label>
 
-              <button
-                type="button"
-                onClick={toggleDictation}
-                aria-pressed={isListening}
-                className={`inline-flex items-center gap-1.5 rounded-editorial border px-2.5 py-1 text-xs font-medium transition-colors ${
-                  isListening
-                    ? "border-accent bg-accent"
-                    : "border-hairline bg-surface text-ink hover:bg-surface-alt"
-                }`}
-              >
-                {isListening ? (
-                  <>
-                    <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-                    Listening... (Stop)
-                  </>
-                ) : (
-                  <>
-                    <Mic className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-                    Dictate Report
-                  </>
-                )}
-              </button>
+              <VoiceDictationButton
+                onTranscriptChunk={handleTranscriptChunk}
+                onStatusChange={setDictationNote}
+              />
             </div>
 
             <p className="mt-1 text-xs text-muted-ink">
@@ -570,94 +383,14 @@ export function ReportSubmissionPage() {
 
         {/* Right Column: Photograph Upload & Submit */}
         <div className="space-y-6 lg:col-span-5">
-          <div>
-            <label
-              htmlFor="incident-photo"
-              className="block text-sm font-medium text-ink"
-            >
-              Incident photograph (optional)
-            </label>
-            <p className="mt-1 text-xs text-muted-ink">
-              Accepted formats: JPEG, PNG, WebP. Maximum size: 5 MB.
-            </p>
-
-            {!photoPreviewUrl ? (
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={handleDrop}
-                className={`mt-2 flex flex-col items-center justify-center rounded-editorial border border-dashed px-4 py-10 text-center transition-colors ${
-                  isDragging
-                    ? "border-accent bg-surface-alt"
-                    : "border-hairline bg-surface hover:bg-surface-alt/60"
-                }`}
-              >
-                <ImagePlus
-                  className="h-7 w-7 text-muted-ink"
-                  aria-hidden="true"
-                />
-                <p className="mt-3 text-sm font-medium text-ink">
-                  Drag and drop an image here
-                </p>
-                <p className="mt-1 text-xs text-muted-ink">
-                  or choose a file from your device
-                </p>
-                <input
-                  ref={fileInputRef}
-                  id="incident-photo"
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handleFileInputChange}
-                  className="sr-only"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="mt-4 rounded-editorial border border-hairline bg-canvas px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-alt"
-                >
-                  Select Photograph
-                </button>
-              </div>
-            ) : (
-              <div className="mt-2 overflow-hidden rounded-editorial border border-hairline bg-surface">
-                <img
-                  src={photoPreviewUrl}
-                  alt="Uploaded civic incident preview"
-                  className="h-56 w-full object-cover"
-                />
-                <div className="flex items-center justify-between gap-3 border-t border-hairline px-3.5 py-2.5 text-xs">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium text-ink">
-                      {photoFile?.name}
-                    </p>
-                    <p className="font-mono text-muted-ink">
-                      {photoFile
-                        ? `${(photoFile.size / (1024 * 1024)).toFixed(2)} MB · ${photoFile.type}`
-                        : ""}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={removePhoto}
-                    aria-label="Remove uploaded photograph"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-editorial border border-hairline px-2.5 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-500/10 dark:text-red-400"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Remove
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {errors.photo && (
-              <p className="mt-1.5 text-xs text-red-700 dark:text-red-400">
-                {errors.photo}
-              </p>
-            )}
-          </div>
+          <PhotoUploadDropzone
+            photoFile={photoFile}
+            photoPreviewUrl={photoPreviewUrl}
+            errorMessage={errors.photo}
+            onFileAccepted={handleFileAccepted}
+            onFileError={handleFileError}
+            onRemove={removePhoto}
+          />
 
           <div className="border-t border-hairline pt-4">
             <button

@@ -203,7 +203,7 @@ export function LandingPage() {
                   department.
                 </p>
                 <p className="mt-4 font-mono text-xs text-muted-ink">
-                  Status: Interface defined · Integration in Phase 02
+                  Status: Active · Multimodal structured extraction
                 </p>
               </div>
 
@@ -221,7 +221,7 @@ export function LandingPage() {
                   information.
                 </p>
                 <p className="mt-4 font-mono text-xs text-muted-ink">
-                  Status: Interface defined · Integration in Phase 03
+                  Status: Active · Rule-based completeness &amp; consistency engine
                 </p>
               </div>
             </div>
@@ -292,8 +292,8 @@ export function LandingPage() {
 
           <div className="mt-6">
             <DemoNoticeBanner
-              title="Demo Records Only"
-              message="Database persistence is scheduled for Phase 04. The records below are illustrative samples demonstrating how CivicBridge structures and verifies reports."
+              title="Illustrative Samples"
+              message="The records below are illustrative examples demonstrating CivicBridge's structure. View live persisted reports on the Intelligence Dashboard."
             />
           </div>
 
@@ -301,11 +301,14 @@ export function LandingPage() {
             {recentDemoReports.map((report) => (
               <Link
                 key={report.id}
-                to={`/reports/${report.id}`}
+                to="/dashboard"
                 className="flex flex-col justify-between gap-4 p-5 transition-colors hover:bg-surface-alt/70 sm:flex-row sm:items-center"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="rounded-editorial border border-hairline bg-canvas px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                      Illustrative Sample
+                    </span>
                     <span className="font-mono text-xs text-muted-ink">
                       {report.referenceCode}
                     </span>

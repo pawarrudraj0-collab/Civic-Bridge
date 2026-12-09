@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 from fastapi.testclient import TestClient
 
 from app.api.routes.reports import get_optional_report_repository, get_report_repository
+from app.core.config import Settings, get_settings
 from app.main import app
 from app.services.report_repository import (
     SupabaseReportRepository,
@@ -419,10 +420,18 @@ def test_status_transition_restrictions() -> None:
 
 def test_supabase_unconfigured_returns_503() -> None:
     """When Supabase credentials are not set, persistence endpoints fail safely with 503."""
-    client = TestClient(app)
-    res = client.get("/api/reports")
-    assert res.status_code == 503
-    assert res.json()["error"]["code"] == "DATABASE_UNAVAILABLE"
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        _env_file=None,
+        SUPABASE_URL=None,
+        SUPABASE_SERVICE_ROLE_KEY=None,
+    )
+    try:
+        client = TestClient(app)
+        res = client.get("/api/reports")
+        assert res.status_code == 503
+        assert res.json()["error"]["code"] == "DATABASE_UNAVAILABLE"
+    finally:
+        app.dependency_overrides.clear()
 
 
 def test_storage_service_unit_signed_url() -> None:

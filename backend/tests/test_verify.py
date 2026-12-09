@@ -2,10 +2,19 @@
 
 from unittest.mock import MagicMock
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app.api.routes.reports import get_verification_engine
+from app.api.routes.reports import get_optional_report_repository, get_verification_engine
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def _isolate_from_live_supabase() -> None:
+    """Ensure Phase 03 unit tests do not hit live Supabase when .env is configured."""
+    app.dependency_overrides[get_optional_report_repository] = lambda: None
+    yield
+    app.dependency_overrides.clear()
 
 
 def _base_verify_payload(**overrides: object) -> dict:

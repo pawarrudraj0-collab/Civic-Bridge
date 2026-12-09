@@ -120,14 +120,20 @@ CREATE TABLE IF NOT EXISTS public.report_activity (
 CREATE INDEX IF NOT EXISTS idx_report_activity_report_created
     ON public.report_activity (report_id, created_at ASC);
 
--- 5. Row Level Security (RLS)
+-- 5. Row Level Security (RLS) & Server-Side Grants
 -- Enable RLS on all tables. Because no permissive anon/authenticated policies
 -- are created, direct client queries using the anon key are denied by default.
--- All reads and writes go through the FastAPI backend boundary.
+-- All reads and writes go through the FastAPI backend boundary using service_role.
 ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.evidence ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.verification_results ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.report_activity ENABLE ROW LEVEL SECURITY;
+
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.reports TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.evidence TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.verification_results TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.report_activity TO service_role;
 
 -- 6. Private Storage Bucket Setup (run in Supabase SQL Editor or Dashboard)
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

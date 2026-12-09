@@ -484,3 +484,42 @@ def test_gemini_invalid_argument_400_returns_structured_400() -> None:
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_AI_INPUT"
+
+
+def test_gemini_three_model_cascade_on_503_spikes() -> None:
+    """When first two models return 503 UNAVAILABLE, cascade succeeds on gemini-2.5-flash-lite."""
+    api_503 = genai_errors.ServerError(
+        503,
+        {"error": {"code": 503, "message": "Service unavailable", "status": "UNAVAILABLE"}},
+    )
+    fake_json = json.dumps(_sample_ai_payload(consistency_status="not_applicable"))
+    mock_client = MagicMock()
+    mock_client.models.generate_content.side_effect = [
+        api_503,
+        api_503,
+        SimpleNamespace(text=fake_json, parsed=None),
+    ]
+    service = GeminiExtractionService(
+        GeminiService(_settings(), client=mock_client, retry_delay_seconds=0.0)
+    )
+
+    app.dependency_overrides[get_extraction_service] = lambda: service
+    try:
+        client = TestClient(app)
+        response = client.post(
+            "/api/reports/analyze",
+            data={"description": "Broken drain cover near main road."},
+        )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert mock_client.models.generate_content.call_count == 3
+    called_models = [
+        c.kwargs["model"] for c in mock_client.models.generate_content.call_args_list
+    ]
+    assert called_models == [
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+    ]

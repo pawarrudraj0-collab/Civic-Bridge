@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 import re
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 
 from google import genai
 from google.genai import errors as genai_errors
@@ -20,7 +20,7 @@ from app.schemas.report import (
 
 logger = logging.getLogger("civicbridge.gemini")
 
-FALLBACK_GEMINI_MODEL = "gemini-2.5-flash"
+FALLBACK_MODELS: Tuple[str, ...] = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
 
 SYSTEM_INSTRUCTION = """You are CivicBridge's structured civic incident extraction engine for India.
 Your sole role is to extract structured, factual, and cautious civic incident intelligence from citizen-submitted text and/or photographs.
@@ -79,9 +79,15 @@ def _strip_json_fences(raw: str) -> str:
 class GeminiService:
     """Wrapper around Google's official `google-genai` SDK."""
 
-    def __init__(self, settings: Settings, client: Optional[Any] = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        client: Optional[Any] = None,
+        retry_delay_seconds: float = 1.0,
+    ) -> None:
         self._settings = settings
         self._client = client
+        self._retry_delay_seconds = retry_delay_seconds
 
     def _get_client(self) -> Any:
         if self._client is not None:
@@ -102,6 +108,14 @@ class GeminiService:
             http_options=types.HttpOptions(timeout=timeout_ms),
         )
 
+    def _build_model_cascade(self) -> List[str]:
+        cascade: List[str] = []
+        for candidate in (self._settings.gemini_model, *FALLBACK_MODELS):
+            name = (candidate or "").strip()
+            if name and name not in cascade:
+                cascade.append(name)
+        return cascade
+
     async def _invoke_model(
         self,
         client: Any,
@@ -121,16 +135,15 @@ class GeminiService:
         )
 
     @staticmethod
-    def _should_retry_with_fallback(exc: Exception, primary_model: str) -> bool:
-        if primary_model == FALLBACK_GEMINI_MODEL:
-            return False
+    def _is_retryable_error(exc: Exception) -> bool:
         if isinstance(exc, asyncio.TimeoutError):
             return True
         if isinstance(exc, genai_errors.APIError):
             code = getattr(exc, "code", None)
             status_text = str(getattr(exc, "status", "") or "").upper()
             return (
-                code in (503, 504)
+                code in (429, 503, 504)
+                or "RESOURCE_EXHAUSTED" in status_text
                 or "DEADLINE_EXCEEDED" in status_text
                 or "UNAVAILABLE" in status_text
             )
@@ -142,7 +155,7 @@ class GeminiService:
         image_bytes: Optional[bytes] = None,
         image_mime_type: Optional[str] = None,
     ) -> CivicAnalysisExtraction:
-        """Send text and/or image bytes to Gemini and return validated structured output."""
+        """Send text and/or image bytes through the Gemini fallback cascade."""
         client = self._get_client()
         has_image = bool(image_bytes and image_mime_type)
 
@@ -159,81 +172,72 @@ class GeminiService:
             temperature=0.1,
         )
 
-        primary_model = self._settings.gemini_model
-        logger.info(
-            "Invoking Gemini extraction",
-            extra={
-                "extra_fields": {
-                    "model": primary_model,
-                    "has_text": bool(payload.description and payload.description.strip()),
-                    "has_image": has_image,
-                }
-            },
-        )
+        cascade = self._build_model_cascade()
+        response: Any = None
 
-        try:
-            response = await self._invoke_model(client, primary_model, contents, config)
-        except (asyncio.TimeoutError, genai_errors.APIError) as exc:
-            if self._should_retry_with_fallback(exc, primary_model):
-                logger.warning(
-                    "Primary Gemini model timed out or unavailable; retrying with fallback model",
+        for idx, model_name in enumerate(cascade):
+            logger.info(
+                "Invoking Gemini extraction",
+                extra={
+                    "extra_fields": {
+                        "model": model_name,
+                        "attempt": idx + 1,
+                        "total_models": len(cascade),
+                        "has_text": bool(payload.description and payload.description.strip()),
+                        "has_image": has_image,
+                    }
+                },
+            )
+            try:
+                response = await self._invoke_model(client, model_name, contents, config)
+                logger.info(
+                    "Gemini extraction succeeded",
                     extra={
                         "extra_fields": {
-                            "primary_model": primary_model,
-                            "fallback_model": FALLBACK_GEMINI_MODEL,
+                            "model": model_name,
+                            "attempt": idx + 1,
                         }
                     },
                 )
-                try:
-                    response = await self._invoke_model(
-                        client, FALLBACK_GEMINI_MODEL, contents, config
+                break
+            except (asyncio.TimeoutError, genai_errors.APIError) as exc:
+                has_next = idx < len(cascade) - 1
+                if has_next and self._is_retryable_error(exc):
+                    logger.warning(
+                        "Gemini model failed with retryable error; falling back to next model",
+                        extra={
+                            "extra_fields": {
+                                "failed_model": model_name,
+                                "next_model": cascade[idx + 1],
+                            }
+                        },
                     )
-                except asyncio.TimeoutError as fallback_exc:
-                    logger.warning("Gemini fallback request timed out")
+                    if self._retry_delay_seconds > 0:
+                        await asyncio.sleep(self._retry_delay_seconds)
+                    continue
+
+                if isinstance(exc, asyncio.TimeoutError):
+                    logger.warning("Gemini request timed out across model cascade")
                     raise AppError(
                         message="The AI analysis request timed out. Please try again.",
                         code="AI_TIMEOUT",
                         status_code=503,
-                    ) from fallback_exc
-                except genai_errors.APIError as fallback_exc:
-                    raise self._map_api_error(fallback_exc) from fallback_exc
-                except OSError as fallback_exc:
-                    logger.warning("Network error communicating with Gemini fallback")
-                    raise AppError(
-                        message="Unable to reach the upstream AI service due to a network error.",
-                        code="AI_UPSTREAM_ERROR",
-                        status_code=502,
-                    ) from fallback_exc
-                except Exception as fallback_exc:
-                    logger.exception("Unexpected error during Gemini fallback invocation")
-                    raise AppError(
-                        message="Upstream AI analysis failed unexpectedly.",
-                        code="AI_UPSTREAM_ERROR",
-                        status_code=502,
-                    ) from fallback_exc
-            elif isinstance(exc, asyncio.TimeoutError):
-                logger.warning("Gemini request timed out")
-                raise AppError(
-                    message="The AI analysis request timed out. Please try again.",
-                    code="AI_TIMEOUT",
-                    status_code=503,
-                ) from exc
-            else:
+                    ) from exc
                 raise self._map_api_error(exc) from exc
-        except OSError as exc:
-            logger.warning("Network error communicating with Gemini")
-            raise AppError(
-                message="Unable to reach the upstream AI service due to a network error.",
-                code="AI_UPSTREAM_ERROR",
-                status_code=502,
-            ) from exc
-        except Exception as exc:
-            logger.exception("Unexpected error during Gemini invocation")
-            raise AppError(
-                message="Upstream AI analysis failed unexpectedly.",
-                code="AI_UPSTREAM_ERROR",
-                status_code=502,
-            ) from exc
+            except OSError as exc:
+                logger.warning("Network error communicating with Gemini")
+                raise AppError(
+                    message="Unable to reach the upstream AI service due to a network error.",
+                    code="AI_UPSTREAM_ERROR",
+                    status_code=502,
+                ) from exc
+            except Exception as exc:
+                logger.exception("Unexpected error during Gemini invocation")
+                raise AppError(
+                    message="Upstream AI analysis failed unexpectedly.",
+                    code="AI_UPSTREAM_ERROR",
+                    status_code=502,
+                ) from exc
 
         return self._parse_response(response)
 

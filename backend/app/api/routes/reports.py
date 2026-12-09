@@ -5,11 +5,12 @@ import uuid
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from pydantic import ValidationError
 
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError
+from app.core.rate_limit import get_client_ip, rate_limiter
 from app.schemas.report import (
     CivicAnalysisInput,
     CivicAnalysisResponse,
@@ -142,6 +143,38 @@ def get_optional_report_repository(
     return get_report_repository(settings)
 
 
+def _enforce_rate_limit(scope: str, limit: int, request: Request, settings: Settings) -> None:
+    if settings.rate_limit_enabled:
+        rate_limiter.check(scope=scope, client_ip=get_client_ip(request), limit=limit)
+
+
+def rate_limit_analyze(
+    request: Request, settings: Settings = Depends(get_settings)
+) -> None:
+    """Apply per-IP rate limiting to Gemini extraction."""
+    _enforce_rate_limit(
+        "reports_analyze", settings.rate_limit_analyze_per_minute, request, settings
+    )
+
+
+def rate_limit_verify(
+    request: Request, settings: Settings = Depends(get_settings)
+) -> None:
+    """Apply per-IP rate limiting to deterministic verification."""
+    _enforce_rate_limit(
+        "reports_verify", settings.rate_limit_verify_per_minute, request, settings
+    )
+
+
+def rate_limit_create(
+    request: Request, settings: Settings = Depends(get_settings)
+) -> None:
+    """Apply per-IP rate limiting to report persistence."""
+    _enforce_rate_limit(
+        "reports_create", settings.rate_limit_create_per_minute, request, settings
+    )
+
+
 @router.post(
     "/analyze",
     response_model=CivicAnalysisResponse,
@@ -154,6 +187,7 @@ async def analyze_report(
     locality: Optional[str] = Form(default=None),
     observed_at: Optional[str] = Form(default=None),
     image: Optional[UploadFile] = File(default=None),
+    _: None = Depends(rate_limit_analyze),
     extraction_service: IncidentExtractionService = Depends(get_extraction_service),
 ) -> CivicAnalysisResponse:
     """Validate multipart submission and extract structured civic intelligence."""
@@ -230,6 +264,7 @@ async def analyze_report(
 )
 async def verify_report(
     payload: ReportVerificationRequest,
+    _: None = Depends(rate_limit_verify),
     engine: DeterministicVerificationEngine = Depends(get_verification_engine),
     repository: Optional[SupabaseReportRepository] = Depends(
         get_optional_report_repository
@@ -258,6 +293,7 @@ async def create_report(
     verification_json: str = Form(...),
     observed_at: Optional[str] = Form(default=None),
     image: Optional[UploadFile] = File(default=None),
+    _: None = Depends(rate_limit_create),
     repository: SupabaseReportRepository = Depends(get_report_repository),
 ) -> PersistedReportDetail:
     """Persist report details, optional private evidence, verification history, and activity."""

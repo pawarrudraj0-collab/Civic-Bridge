@@ -51,6 +51,18 @@ class Settings(BaseSettings):
         default=60, alias="SIGNED_URL_TTL_SECONDS"
     )
 
+    # Lightweight per-IP rate limits (requests per minute)
+    rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
+    rate_limit_analyze_per_minute: int = Field(
+        default=20, alias="RATE_LIMIT_ANALYZE_PER_MINUTE"
+    )
+    rate_limit_verify_per_minute: int = Field(
+        default=40, alias="RATE_LIMIT_VERIFY_PER_MINUTE"
+    )
+    rate_limit_create_per_minute: int = Field(
+        default=20, alias="RATE_LIMIT_CREATE_PER_MINUTE"
+    )
+
     static_dir: Path = Field(
         default_factory=lambda: Path(__file__).resolve().parents[2] / "static"
     )

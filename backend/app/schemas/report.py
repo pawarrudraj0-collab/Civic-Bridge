@@ -115,6 +115,64 @@ class CivicAnalysisResponse(CivicAnalysisExtraction):
     processing_status: Literal["awaiting_verification"] = "awaiting_verification"
 
 
+class DeterministicVerificationStatus(str, Enum):
+    """Deterministic verification outcomes (Phase 03)."""
+
+    EVIDENCE_SUFFICIENT = "evidence_sufficient"
+    NEEDS_INFORMATION = "needs_information"
+    UNVERIFIED = "unverified"
+
+
+class DuplicateCandidateInput(BaseModel):
+    """Optional candidate report record supplied for conservative duplicate checking."""
+
+    reference_code: str = Field(..., min_length=1, max_length=64)
+    category: AnalysisCategory
+    title: str = Field(..., min_length=1, max_length=200)
+    description: str = Field(..., min_length=1, max_length=2000)
+    state: Optional[str] = None
+    city: Optional[str] = None
+    locality: Optional[str] = None
+    observed_at: Optional[date] = None
+
+
+class DuplicateCandidateMatch(BaseModel):
+    """Conservative duplicate candidate requiring human confirmation."""
+
+    reference_code: str
+    title: str
+    category: AnalysisCategory
+    city: Optional[str] = None
+    locality: Optional[str] = None
+    observed_at: Optional[date] = None
+    similarity_reasons: List[str] = Field(default_factory=list)
+    requires_human_review: bool = True
+
+
+class ReportVerificationRequest(CivicAnalysisResponse):
+    """Input payload for POST /api/reports/verify extending CivicAnalysisResponse."""
+
+    observed_at: Optional[date] = None
+    has_image: Optional[bool] = None
+    existing_candidates: List[DuplicateCandidateInput] = Field(default_factory=list)
+
+
+class DeterministicVerificationResponse(BaseModel):
+    """Typed deterministic verification outcome returned by POST /api/reports/verify."""
+
+    verification_status: DeterministicVerificationStatus
+    overall_result: str
+    checks_performed: List[str] = Field(default_factory=list)
+    passed_checks: List[str] = Field(default_factory=list)
+    failed_checks: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    missing_information: List[str] = Field(default_factory=list)
+    inconsistencies: List[str] = Field(default_factory=list)
+    duplicate_candidates: List[DuplicateCandidateMatch] = Field(default_factory=list)
+    human_review_required: bool = True
+    explanation: str
+
+
 class LocationInfo(BaseModel):
     """Geographic context for a civic incident."""
 

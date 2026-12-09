@@ -23,8 +23,8 @@ async def get_health(settings: Settings = Depends(get_settings)) -> HealthRespon
             "gemini_extraction": (
                 "configured" if settings.gemini_api_key else "missing_api_key"
             ),
-            "verification_engine": "planned_phase_03",
-            "duplicate_detection": "planned_phase_03",
+            "verification_engine": "enabled",
+            "duplicate_detection": "enabled_conservative",
             "database_supabase": "planned_phase_04",
         },
     )

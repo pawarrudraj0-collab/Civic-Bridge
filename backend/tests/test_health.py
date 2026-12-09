@@ -21,5 +21,6 @@ def test_health_endpoint_returns_ok() -> None:
         "configured",
         "missing_api_key",
     }
-    assert payload["integrations"]["verification_engine"] == "planned_phase_03"
+    assert payload["integrations"]["verification_engine"] == "enabled"
+    assert payload["integrations"]["duplicate_detection"] == "enabled_conservative"
     assert payload["integrations"]["database_supabase"] == "planned_phase_04"

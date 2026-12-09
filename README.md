@@ -8,7 +8,7 @@ CivicBridge is a civic intelligence platform for India that transforms unstructu
 
 - **Phase 01 (Complete):** Product shell, editorial UI, report form, demo dashboard & incident details, FastAPI foundation, and multi-stage Dockerfile.
 - **Phase 02 (Complete):** Multimodal Google Gemini extraction (`google-genai`), `POST /api/reports/analyze`, Pydantic structured output validation, and live `/report` frontend integration.
-- **Phase 03 (Planned):** Deterministic verification engine & duplicate detection.
+- **Phase 03 (Complete):** Deterministic verification engine (`POST /api/reports/verify`), conservative duplicate candidate detection, and two-stage extraction vs. verification UI in `AnalysisResults.tsx`.
 - **Phase 04 (Planned):** Supabase PostgreSQL persistence & evidence storage.
 
 ## Phase 02 Architecture
@@ -84,6 +84,13 @@ Error codes:
 - `502`: Upstream AI or network failure
 - `503`: Gemini API key missing, model unavailable, or request timeout
 
+### `POST /api/reports/verify`
+Accepts the `CivicAnalysisResponse` payload (plus optional `observed_at`, `has_image`, and `existing_candidates`) and runs deterministic Python checks (`DeterministicVerificationEngine` & `ConservativeDuplicateDetector`) without calling Gemini.
+
+Returns `DeterministicVerificationResponse` with:
+- `verification_status`: `evidence_sufficient` (sufficient for human review, not proof of truth), `needs_information`, or `unverified`
+- `checks_performed`, `passed_checks`, `failed_checks`, `warnings`, `missing_information`, `inconsistencies`, `duplicate_candidates`, `human_review_required: true`, and `explanation`
+
 ## Testing & Verification
 
 - **Backend (mocked Gemini, no API key required):**
@@ -104,4 +111,4 @@ Error codes:
 - `GEMINI_API_KEY` is read exclusively on the backend and never logged or sent to the browser.
 - Citizen text and images are delimited as untrusted input; prompt-injection instructions are ignored by system instructions.
 - Uploaded images are validated via magic bytes in memory without writing temporary files to disk.
-- **Limitations:** Reports are not persisted yet (Phase 04), and deterministic verification (Phase 03) is not yet active—all `POST /api/reports/analyze` responses return `processing_status: "awaiting_verification"`.
+- **Limitations:** Reports are not persisted yet (Phase 04), so duplicate detection only compares against candidate records supplied in the verification request. Neither AI extraction nor deterministic completeness checks constitute proof of real-world authenticity or government confirmation.

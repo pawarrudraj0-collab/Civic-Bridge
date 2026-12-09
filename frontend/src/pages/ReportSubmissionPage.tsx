@@ -519,6 +519,8 @@ export function ReportSubmissionPage() {
         {!isSubmitting && analysisResult && (
           <AnalysisResults
             result={analysisResult}
+            observedAt={observationDate}
+            hasImage={Boolean(photoFile)}
             onEditResubmit={handleEditResubmit}
           />
         )}

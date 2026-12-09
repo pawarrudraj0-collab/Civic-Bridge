@@ -7,9 +7,15 @@ from fastapi import APIRouter, Depends, File, Form, UploadFile
 
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError
-from app.schemas.report import CivicAnalysisInput, CivicAnalysisResponse
+from app.schemas.report import (
+    CivicAnalysisInput,
+    CivicAnalysisResponse,
+    DeterministicVerificationResponse,
+    ReportVerificationRequest,
+)
 from app.services.extraction import GeminiExtractionService, IncidentExtractionService
 from app.services.gemini_service import GeminiService
+from app.services.verification import DeterministicVerificationEngine
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -40,6 +46,11 @@ def get_extraction_service(
 ) -> IncidentExtractionService:
     """Dependency provider for Gemini-backed incident extraction."""
     return GeminiExtractionService(GeminiService(settings=settings))
+
+
+def get_verification_engine() -> DeterministicVerificationEngine:
+    """Dependency provider for deterministic verification."""
+    return DeterministicVerificationEngine()
 
 
 @router.post(
@@ -158,3 +169,16 @@ async def analyze_report(
         image_bytes=image_bytes,
         image_mime_type=detected_mime,
     )
+
+
+@router.post(
+    "/verify",
+    response_model=DeterministicVerificationResponse,
+    summary="Run deterministic completeness and consistency verification",
+)
+async def verify_report(
+    payload: ReportVerificationRequest,
+    engine: DeterministicVerificationEngine = Depends(get_verification_engine),
+) -> DeterministicVerificationResponse:
+    """Evaluate extracted civic report data using deterministic Python rules."""
+    return engine.verify(payload)

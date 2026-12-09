@@ -64,6 +64,41 @@ export interface CivicAnalysisResponse {
   processing_status: "awaiting_verification";
 }
 
+export type DeterministicVerificationStatus =
+  | "evidence_sufficient"
+  | "needs_information"
+  | "unverified";
+
+export interface DuplicateCandidateMatch {
+  reference_code: string;
+  title: string;
+  category: AnalysisCategory;
+  city: string | null;
+  locality: string | null;
+  observed_at: string | null;
+  similarity_reasons: string[];
+  requires_human_review: boolean;
+}
+
+export interface DeterministicVerificationResponse {
+  verification_status: DeterministicVerificationStatus;
+  overall_result: string;
+  checks_performed: string[];
+  passed_checks: string[];
+  failed_checks: string[];
+  warnings: string[];
+  missing_information: string[];
+  inconsistencies: string[];
+  duplicate_candidates: DuplicateCandidateMatch[];
+  human_review_required: boolean;
+  explanation: string;
+}
+
+export interface VerifyReportPayload extends CivicAnalysisResponse {
+  observed_at?: string | null;
+  has_image?: boolean | null;
+}
+
 export interface AnalyzeReportPayload {
   description?: string;
   state?: string;

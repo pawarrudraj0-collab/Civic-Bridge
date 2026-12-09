@@ -1,7 +1,9 @@
 import type {
   AnalyzeReportPayload,
   CivicAnalysisResponse,
+  DeterministicVerificationResponse,
   HealthResponse,
+  VerifyReportPayload,
 } from "../types/civic";
 
 export class ApiClientError extends Error {
@@ -86,4 +88,40 @@ export async function analyzeReport(
   }
 
   return (await response.json()) as CivicAnalysisResponse;
+}
+
+export async function verifyReport(
+  payload: VerifyReportPayload,
+  signal?: AbortSignal,
+): Promise<DeterministicVerificationResponse> {
+  const response = await fetch("/api/reports/verify", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!response.ok) {
+    let message = `Verification request failed (HTTP ${response.status}).`;
+    let code = "API_ERROR";
+    try {
+      const body = (await response.json()) as {
+        error?: { code?: string; message?: string };
+      };
+      if (body.error?.message) {
+        message = body.error.message;
+      }
+      if (body.error?.code) {
+        code = body.error.code;
+      }
+    } catch {
+      // Keep default message
+    }
+    throw new ApiClientError(message, response.status, code);
+  }
+
+  return (await response.json()) as DeterministicVerificationResponse;
 }

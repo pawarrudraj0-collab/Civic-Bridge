@@ -364,8 +364,8 @@ def test_gemini_deadline_exceeded_504_returns_503_timeout() -> None:
     assert response.json()["error"]["code"] == "AI_TIMEOUT"
 
 
-def test_gemini_504_triggers_fallback_to_25_flash() -> None:
-    """Primary model 504 DEADLINE_EXCEEDED retries once with gemini-2.5-flash and succeeds."""
+def test_gemini_504_triggers_fallback_to_35_flash_lite() -> None:
+    """Primary model 504 DEADLINE_EXCEEDED retries with gemini-3.5-flash-lite and succeeds."""
     api_err = genai_errors.ServerError(
         504,
         {"error": {"code": 504, "message": "Deadline expired", "status": "DEADLINE_EXCEEDED"}},
@@ -376,7 +376,9 @@ def test_gemini_504_triggers_fallback_to_25_flash() -> None:
         api_err,
         SimpleNamespace(text=fake_json, parsed=None),
     ]
-    service = GeminiExtractionService(GeminiService(_settings(), client=mock_client))
+    service = GeminiExtractionService(
+        GeminiService(_settings(), client=mock_client, retry_delay_seconds=0.0)
+    )
 
     app.dependency_overrides[get_extraction_service] = lambda: service
     try:
@@ -393,7 +395,7 @@ def test_gemini_504_triggers_fallback_to_25_flash() -> None:
     first_model = mock_client.models.generate_content.call_args_list[0].kwargs["model"]
     second_model = mock_client.models.generate_content.call_args_list[1].kwargs["model"]
     assert first_model == "gemini-3-flash-preview"
-    assert second_model == "gemini-2.5-flash"
+    assert second_model == "gemini-3.5-flash-lite"
 
 
 def test_analyze_with_actual_webp_payload_and_location_succeeds() -> None:
@@ -487,7 +489,7 @@ def test_gemini_invalid_argument_400_returns_structured_400() -> None:
 
 
 def test_gemini_three_model_cascade_on_503_spikes() -> None:
-    """When first two models return 503 UNAVAILABLE, cascade succeeds on gemini-2.5-flash-lite."""
+    """When first two models return 503 UNAVAILABLE, cascade succeeds on gemini-3.1-flash-lite."""
     api_503 = genai_errors.ServerError(
         503,
         {"error": {"code": 503, "message": "Service unavailable", "status": "UNAVAILABLE"}},
@@ -520,6 +522,6 @@ def test_gemini_three_model_cascade_on_503_spikes() -> None:
     ]
     assert called_models == [
         "gemini-3-flash-preview",
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
     ]

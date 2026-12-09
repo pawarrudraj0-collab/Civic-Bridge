@@ -64,7 +64,7 @@ Copy `.env.example` to `.env` in the repository root (never commit `.env`):
 | Variable | Description | Default |
 |---|---|---|
 | `GEMINI_API_KEY` | Google Gemini API key (backend only) | `""` |
-| `GEMINI_MODEL` | Multimodal Gemini model identifier (falls back to `gemini-2.5-flash` on 503/504) | `gemini-3-flash-preview` |
+| `GEMINI_MODEL` | Multimodal Gemini model identifier (cascades to `gemini-3.5-flash-lite` / `3.1-flash-lite` / `3.8-flash` on 503/429/504) | `gemini-3-flash-preview` |
 | `GEMINI_TIMEOUT_SECONDS` | Gemini request timeout (seconds) | `45` |
 | `SUPABASE_URL` | Supabase project HTTPS URL (backend only) | `""` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key (backend only) | `""` |

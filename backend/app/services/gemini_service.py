@@ -20,7 +20,11 @@ from app.schemas.report import (
 
 logger = logging.getLogger("civicbridge.gemini")
 
-FALLBACK_MODELS: Tuple[str, ...] = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
+FALLBACK_MODELS: Tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.8-flash",
+)
 
 SYSTEM_INSTRUCTION = """You are CivicBridge's structured civic incident extraction engine for India.
 Your sole role is to extract structured, factual, and cautious civic incident intelligence from citizen-submitted text and/or photographs.

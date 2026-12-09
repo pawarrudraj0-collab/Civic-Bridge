@@ -72,3 +72,18 @@ def test_rate_limiting_enforced_on_analyze_verify_and_create() -> None:
         assert c3.json()["error"]["code"] == "RATE_LIMIT_EXCEEDED"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_health_and_gzip_compression_with_security_headers() -> None:
+    """Health endpoint returns ok and GZipMiddleware compresses payloads >= 500 bytes."""
+    client = TestClient(app)
+    health_res = client.get("/api/health")
+    assert health_res.status_code == 200
+    assert health_res.json()["status"] == "ok"
+
+    # /api/openapi.json is well above 500 bytes and exercises GZipMiddleware + SecurityHeadersMiddleware
+    gzip_res = client.get("/api/openapi.json", headers={"Accept-Encoding": "gzip"})
+    assert gzip_res.status_code == 200
+    assert gzip_res.headers.get("content-encoding") == "gzip"
+    assert gzip_res.headers.get("x-content-type-options") == "nosniff"
+    assert gzip_res.headers.get("x-frame-options") == "DENY"

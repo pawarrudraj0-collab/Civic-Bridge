@@ -432,6 +432,7 @@ export function ReportSubmissionPage() {
             {dictationNote && (
               <p
                 role="status"
+                aria-live="polite"
                 className="mt-1.5 text-xs text-muted-ink"
               >
                 {dictationNote}
@@ -712,6 +713,7 @@ export function ReportSubmissionPage() {
         {isSubmitting && (
           <div
             role="status"
+            aria-live="polite"
             className="flex items-center gap-3 rounded-editorial border border-hairline bg-surface p-6 text-sm text-ink"
           >
             <Loader2

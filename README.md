@@ -9,7 +9,7 @@
 ![React](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript-3178C6?style=flat-square)
 ![Google Gemini](https://img.shields.io/badge/AI-Google%20Gemini%203.x%20Cascade-4285F4?style=flat-square)
 ![Supabase](https://img.shields.io/badge/Database%20%26%20Storage-Supabase%20PostgreSQL%20%2B%20RLS-3ECF8E?style=flat-square)
-![Pytest](https://img.shields.io/badge/Tests-49%2F49%20Pytest%20Passing-526B43?style=flat-square)
+![Pytest](https://img.shields.io/badge/Tests-50%2F50%20Pytest%20Passing-526B43?style=flat-square)
 ![Docker](https://img.shields.io/badge/Container-Multi--Stage%20Docker-2496ED?style=flat-square)
 
 CivicBridge is an editorial civic intelligence platform for India that transforms messy, unstructured citizen inputs—plain-language rants, `en-IN` browser voice dictation, and field photographs—into structured, deterministically verified, and human-review-ready civic dossiers. It strictly separates **AI extraction** from **deterministic rule verification** and **official government confirmation**, never claiming municipal endorsement or automated filing.
@@ -63,7 +63,23 @@ CivicBridge treats Gemini as a **structured extraction engine—never an authori
 
 ---
 
-## 4. Security & Privacy Architecture (Zero-Trust Controls)
+## 4. Code Quality & Modular Architecture
+
+- **Strict Type Safety:** Frontend enforces TypeScript strict mode (`tsc --noEmit`, `0` errors) and ESLint (`0` warnings/errors); backend uses Pydantic v2 schemas ([`backend/app/schemas/report.py`](backend/app/schemas/report.py)) and structured exception envelopes ([`backend/app/core/exceptions.py`](backend/app/core/exceptions.py)).
+- **Clean Separation of Concerns:** API routes ([`backend/app/api/routes/reports.py`](backend/app/api/routes/reports.py)) delegate to dedicated services for Gemini extraction (`gemini_service.py`), deterministic verification (`verification.py`), duplicate detection (`duplicate_detection.py`), Supabase repository (`report_repository.py`), and private storage (`storage.py`).
+- **XSS & Dead-Code Cleanliness:** Zero `dangerouslySetInnerHTML`, zero `console.log` calls, and all external municipal portal links enforce `target="_blank" rel="noopener noreferrer"`.
+
+---
+
+## 5. Efficiency & Performance Engineering
+
+- **Low-Latency Gemini 3.x Cascade:** Primary extraction uses `gemini-3.5-flash-lite` (`12s` timeout, `0.25s` fallback backoff) with concise prompt constraints (~12 words per bullet) to minimize token-generation latency.
+- **Client-Side Image Compression:** [`frontend/src/utils/imageCompression.ts`](frontend/src/utils/imageCompression.ts) downscales/compresses images exceeding 500 KB or 1280 px on their longest side via an offscreen `<canvas>` before upload.
+- **HTTP GZip Compression:** [`backend/app/main.py`](backend/app/main.py) enables `GZipMiddleware(minimum_size=500)` for API JSON payloads and static frontend assets.
+
+---
+
+## 6. Security & Privacy Architecture (Zero-Trust Controls)
 
 | Security Control | Implementation Details | Exact File Path |
 |---|---|---|
@@ -77,10 +93,18 @@ CivicBridge treats Gemini as a **structured extraction engine—never an authori
 
 ---
 
-## 5. Code Quality, Automated Testing & Production Deployment
+## 7. Accessibility (WCAG & Keyboard Navigation)
+
+- **Keyboard Skip Link & Focus Management:** [`frontend/src/components/Layout.tsx`](frontend/src/components/Layout.tsx) provides a `Skip to main content` link targeting `<main id="main-content" tabIndex={-1}>`, paired with global `*:focus-visible` outlines in [`frontend/src/index.css`](frontend/src/index.css).
+- **Accessible Controls & Toggle States:** Every `<input>`, `<select>`, `<textarea>`, and `<button>` has an explicit `<label htmlFor>` or `aria-label`; interactive toggles (theme switcher and `en-IN` voice dictation) expose `aria-pressed`.
+- **Live Status & Error Announcements:** Dynamic voice dictation feedback, AI analysis progress, and duplicate alerts use `role="status"` with `aria-live="polite"`, while validation and API errors use `role="alert"`.
+
+---
+
+## 8. Testing, Automated Verification & Production Deployment
 
 ### Verification Metrics
-- **Backend (`pytest -v`)**: **49 / 49 passing** covering multimodal text/image/WebP extraction, malformed input & error envelopes, Gemini 3.x fallback cascade, 8-rule deterministic verification, duplicate detection, Supabase persistence/rollback, status transition locks, rate limiting, and security headers.
+- **Backend (`pytest -v`):** **50 / 50 passing** covering multimodal text/image/WebP extraction, malformed input & error envelopes, Gemini 3.x fallback cascade, 8-rule deterministic verification, duplicate detection, Supabase persistence/rollback, status transition locks, rate limiting, security headers, and GZip compression.
 - **Frontend**: **0 TypeScript errors** (`npm run typecheck`), **0 ESLint warnings/errors** (`npm run lint`), and clean Vite production bundle (`npm run build`).
 
 ### Multi-Stage Docker Architecture
@@ -125,7 +149,7 @@ cd ../frontend && npm run typecheck && npm run lint && npm run build
 
 ---
 
-## 6. Honest Scope & Limitations
+## 9. Honest Scope & Limitations
 
 - **No Fake Authority Claims**: CivicBridge prepares citizen dossiers and routes them to public municipal portals; it does not auto-submit to government APIs or verify physical authenticity.
 - **Anonymous Intake**: User accounts and moderator login are intentionally out of scope for this phase; `officially_verified` and `resolved` status transitions are disabled at the API boundary.

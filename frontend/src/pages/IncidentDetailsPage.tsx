@@ -392,6 +392,7 @@ export function IncidentDetailsPage() {
           {hasDuplicateAlert && (
             <div
               role="status"
+              aria-live="polite"
               className="flex items-start gap-3 rounded-editorial border border-amber-700/40 bg-amber-500/10 p-4 text-xs dark:border-amber-400/40"
             >
               <Copy

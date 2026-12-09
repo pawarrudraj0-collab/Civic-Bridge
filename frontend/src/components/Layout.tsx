@@ -66,6 +66,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={toggleTheme}
+              aria-pressed={theme === "dark"}
               aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
               className="inline-flex h-9 w-9 items-center justify-center rounded-editorial border border-hairline bg-surface text-ink transition-colors hover:bg-surface-alt"
             >
@@ -134,7 +135,7 @@ export function Layout({ children }: { children: ReactNode }) {
         )}
       </header>
 
-      <main id="main-content" className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
         {children}
       </main>
 

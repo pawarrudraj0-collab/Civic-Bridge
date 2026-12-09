@@ -1,9 +1,30 @@
 import { ArrowRight, ArrowUpRight, CheckCircle2, FileSearch, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { DemoNoticeBanner } from "../components/DemoNoticeBanner";
 import { StatusBadge } from "../components/StatusBadge";
 import { CATEGORY_LABELS, CIVIC_CATEGORIES, DEMO_REPORTS } from "../data/demoReports";
+import { fetchReports } from "../services/api";
+import type {
+  DeterministicVerificationStatus,
+  PaginatedReportsResponse,
+} from "../types/civic";
+
+const LIVE_STATUS_STYLE: Record<DeterministicVerificationStatus, string> = {
+  evidence_sufficient:
+    "border-forest/40 bg-forest/10 text-forest dark:border-lime/40 dark:bg-lime/15 dark:text-lime",
+  needs_information:
+    "border-amber-700/35 bg-amber-500/10 text-amber-800 dark:border-amber-400/40 dark:text-amber-300",
+  unverified:
+    "border-red-700/35 bg-red-500/10 text-red-800 dark:border-red-400/40 dark:text-red-300",
+};
+
+const LIVE_STATUS_LABEL: Record<DeterministicVerificationStatus, string> = {
+  evidence_sufficient: "Evidence Sufficient",
+  needs_information: "Needs Information",
+  unverified: "Unverified",
+};
 
 const WORKFLOW_STEPS = [
   {
@@ -16,13 +37,13 @@ const WORKFLOW_STEPS = [
     step: "02",
     title: "Gemini Structured Extraction",
     detail:
-      "Planned for Phase 02: Multimodal Gemini parsing extracts issue category, affected civic asset, landmarks, and probable municipal department.",
+      "Multimodal Gemini parsing extracts issue category, affected civic asset, user-provided facts, visual observations, and candidate department.",
   },
   {
     step: "03",
     title: "Deterministic Verification",
     detail:
-      "Planned for Phase 03: A rule-based engine audits completeness, checks date/location consistency, and flags missing evidence before escalation.",
+      "A rule-based Python engine audits completeness, checks date/location consistency, and scans for duplicate candidates before escalation.",
   },
   {
     step: "04",
@@ -34,6 +55,20 @@ const WORKFLOW_STEPS = [
 
 export function LandingPage() {
   const recentDemoReports = DEMO_REPORTS.slice(0, 3);
+  const [liveReports, setLiveReports] =
+    useState<PaginatedReportsResponse | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchReports({ page: 1, pageSize: 3 }, controller.signal)
+      .then((res) => setLiveReports(res))
+      .catch(() => {
+        // Fall back gracefully to illustrative samples if backend/DB is unavailable
+      });
+    return () => controller.abort();
+  }, []);
+
+  const hasLiveReports = Boolean(liveReports && liveReports.items.length > 0);
 
   return (
     <div>
@@ -269,7 +304,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* Recent Reports (Clearly Labelled Demo Data) */}
+      {/* Recent Reports (Live DB when populated, Illustrative Samples otherwise) */}
       <section className="py-14 sm:py-16">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
@@ -278,7 +313,9 @@ export function LandingPage() {
                 Recent Dossiers
               </p>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-                Sample structured reports
+                {hasLiveReports
+                  ? `Live persisted reports (${liveReports?.total ?? 0})`
+                  : "Sample structured reports"}
               </h2>
             </div>
             <Link
@@ -290,50 +327,98 @@ export function LandingPage() {
             </Link>
           </div>
 
-          <div className="mt-6">
-            <DemoNoticeBanner
-              title="Illustrative Samples"
-              message="The records below are illustrative examples demonstrating CivicBridge's structure. View live persisted reports on the Intelligence Dashboard."
-            />
-          </div>
-
-          <div className="mt-6 divide-y divide-[var(--cb-border)] rounded-editorial border border-hairline bg-surface">
-            {recentDemoReports.map((report) => (
-              <Link
-                key={report.id}
-                to="/dashboard"
-                className="flex flex-col justify-between gap-4 p-5 transition-colors hover:bg-surface-alt/70 sm:flex-row sm:items-center"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="rounded-editorial border border-hairline bg-canvas px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                      Illustrative Sample
-                    </span>
-                    <span className="font-mono text-xs text-muted-ink">
-                      {report.referenceCode}
-                    </span>
-                    <span className="text-muted-ink">·</span>
-                    <span className="font-mono text-xs text-accent">
-                      {CATEGORY_LABELS[report.category]}
-                    </span>
+          {hasLiveReports && liveReports ? (
+            <div className="mt-6 divide-y divide-[var(--cb-border)] rounded-editorial border border-hairline bg-surface">
+              {liveReports.items.map((report) => (
+                <Link
+                  key={report.id}
+                  to={`/reports/${report.id}`}
+                  className="flex flex-col justify-between gap-4 p-5 transition-colors hover:bg-surface-alt/70 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-mono text-xs font-medium text-accent">
+                        {report.report_reference}
+                      </span>
+                      <span className="text-muted-ink">·</span>
+                      <span className="font-mono text-xs uppercase text-muted-ink">
+                        {report.category.replace("_", " ")}
+                      </span>
+                    </div>
+                    <h3 className="mt-1.5 font-medium text-ink">
+                      {report.title}
+                    </h3>
+                    <p className="mt-1 text-sm text-muted-ink">
+                      {[report.locality, report.city, report.state]
+                        .filter(Boolean)
+                        .join(", ") || "Location not specified"}
+                    </p>
                   </div>
-                  <h3 className="mt-1.5 font-medium text-ink">{report.title}</h3>
-                  <p className="mt-1 text-sm text-muted-ink">
-                    {report.location.locality}, {report.location.city},{" "}
-                    {report.location.state}
-                  </p>
-                </div>
 
-                <div className="flex shrink-0 items-center gap-4">
-                  <StatusBadge status={report.verification.status} />
-                  <ArrowRight
-                    className="h-4 w-4 text-muted-ink"
-                    aria-hidden="true"
-                  />
-                </div>
-              </Link>
-            ))}
-          </div>
+                  <div className="flex shrink-0 items-center gap-4">
+                    <span
+                      className={`inline-flex items-center rounded-editorial border px-2.5 py-0.5 font-mono text-xs ${LIVE_STATUS_STYLE[report.verification_status]}`}
+                    >
+                      {LIVE_STATUS_LABEL[report.verification_status]}
+                    </span>
+                    <ArrowRight
+                      className="h-4 w-4 text-muted-ink"
+                      aria-hidden="true"
+                    />
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="mt-6">
+                <DemoNoticeBanner
+                  title="Illustrative Samples"
+                  message="No persisted reports yet. The records below are illustrative examples; submit a report to see live records here and on the Intelligence Dashboard."
+                />
+              </div>
+
+              <div className="mt-6 divide-y divide-[var(--cb-border)] rounded-editorial border border-hairline bg-surface">
+                {recentDemoReports.map((report) => (
+                  <Link
+                    key={report.id}
+                    to="/dashboard"
+                    className="flex flex-col justify-between gap-4 p-5 transition-colors hover:bg-surface-alt/70 sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span className="rounded-editorial border border-hairline bg-canvas px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                          Illustrative Sample
+                        </span>
+                        <span className="font-mono text-xs text-muted-ink">
+                          {report.referenceCode}
+                        </span>
+                        <span className="text-muted-ink">·</span>
+                        <span className="font-mono text-xs text-accent">
+                          {CATEGORY_LABELS[report.category]}
+                        </span>
+                      </div>
+                      <h3 className="mt-1.5 font-medium text-ink">
+                        {report.title}
+                      </h3>
+                      <p className="mt-1 text-sm text-muted-ink">
+                        {report.location.locality}, {report.location.city},{" "}
+                        {report.location.state}
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-4">
+                      <StatusBadge status={report.verification.status} />
+                      <ArrowRight
+                        className="h-4 w-4 text-muted-ink"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </section>
     </div>

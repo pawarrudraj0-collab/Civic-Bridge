@@ -4,7 +4,10 @@ import {
   Building2,
   Calendar,
   Camera,
+  Check,
   CheckCircle2,
+  ClipboardCopy,
+  ListChecks,
   MapPin,
   RotateCcw,
   ShieldAlert,
@@ -53,6 +56,10 @@ export function IncidentDetailsPage() {
     useState<SignedEvidenceUrlResponse | null>(null);
   const [isLoadingEvidence, setIsLoadingEvidence] = useState(false);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
+
+  const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
+  const [copiedNotice, setCopiedNotice] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const loadDetail = useCallback(
     async (signal?: AbortSignal) => {
@@ -149,6 +156,70 @@ export function IncidentDetailsPage() {
 
   const ver = report.latest_verification;
   const ai = report.ai_extraction;
+  const actionSteps = ai.recommended_next_steps ?? [];
+  const isChecklistUnlocked =
+    report.verification_status === "evidence_sufficient";
+
+  const toggleStep = (idx: number) => {
+    setCheckedSteps((prev) => ({ ...prev, [idx]: !prev[idx] }));
+  };
+
+  const buildEscalationNotice = (): string => {
+    const locationParts = [report.locality, report.city, report.state]
+      .filter(Boolean)
+      .join(", ");
+    const facts =
+      (ai.user_provided_facts ?? []).length > 0
+        ? ai.user_provided_facts!.map((f) => `- ${f}`).join("\n")
+        : "- None recorded";
+    const visual =
+      (ai.visual_observations ?? []).length > 0
+        ? ai.visual_observations!.map((v) => `- ${v}`).join("\n")
+        : "- None recorded";
+    const steps =
+      actionSteps.length > 0
+        ? actionSteps.map((s, i) => `${i + 1}. ${s}`).join("\n")
+        : "1. Conduct ward-level site inspection";
+
+    return [
+      "CIVIC ESCALATION NOTICE (CITIZEN DOSSIER)",
+      `Reference ID: ${report.report_reference}`,
+      `Title: ${report.title}`,
+      `Category: ${report.category.replace("_", " ")} | Severity: ${report.severity}`,
+      `Location: ${locationParts || "Not specified"}`,
+      `Observation Date: ${report.observed_at ?? "Not provided"}`,
+      `Submitted At: ${new Date(report.created_at).toISOString()}`,
+      `Deterministic Verification Status: ${report.verification_status} (${ver?.overall_result ?? "Pending"})`,
+      `Suggested Department (Unconfirmed): ${ai.suggested_department?.name ?? "Relevant local municipal authority"}`,
+      "",
+      "Citizen-Reported Description:",
+      report.description,
+      "",
+      "User-Provided Facts:",
+      facts,
+      "",
+      "AI Visual Observations:",
+      visual,
+      "",
+      "Recommended Action Checklist:",
+      steps,
+      "",
+      "DISCLAIMER: CivicBridge is an independent civic intelligence tool. This notice summarizes citizen-submitted data and deterministic completeness checks; it is NOT an official municipal filing or government confirmation.",
+    ].join("\n");
+  };
+
+  const handleCopyEscalationNotice = async () => {
+    setCopyError(null);
+    try {
+      await navigator.clipboard.writeText(buildEscalationNotice());
+      setCopiedNotice(true);
+      window.setTimeout(() => setCopiedNotice(false), 2500);
+    } catch {
+      setCopyError(
+        "Clipboard access was blocked by the browser. Please allow clipboard permissions to copy.",
+      );
+    }
+  };
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
@@ -403,6 +474,90 @@ export function IncidentDetailsPage() {
               )}
             </section>
           )}
+
+          {/* 3. Verified Action Checklist & Escalation Notice */}
+          <section className="rounded-editorial border border-hairline bg-surface p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
+              <div>
+                <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
+                  <ListChecks className="h-4 w-4" aria-hidden="true" />
+                  Action Checklist &amp; Escalation Notice
+                </div>
+                <p className="mt-1 text-xs text-muted-ink">
+                  {isChecklistUnlocked
+                    ? "Verification checks passed — action checklist unlocked for human review and citizen escalation."
+                    : "Checklist is gated for review until missing or conflicting evidence is resolved."}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleCopyEscalationNotice()}
+                className="inline-flex items-center gap-1.5 rounded-editorial bg-accent px-3.5 py-2 text-xs font-medium transition-opacity hover:opacity-90"
+              >
+                {copiedNotice ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    Copied Escalation Notice
+                  </>
+                ) : (
+                  <>
+                    <ClipboardCopy className="h-3.5 w-3.5" aria-hidden="true" />
+                    Copy Civic Escalation Notice
+                  </>
+                )}
+              </button>
+            </div>
+
+            {copyError && (
+              <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-400">
+                {copyError}
+              </p>
+            )}
+
+            {actionSteps.length === 0 ? (
+              <p className="mt-4 text-xs text-muted-ink">
+                No recommended next steps were extracted for this dossier.
+              </p>
+            ) : (
+              <ul className="mt-4 space-y-2.5">
+                {actionSteps.map((step, idx) => {
+                  const checked = Boolean(checkedSteps[idx]);
+                  return (
+                    <li key={`action-${idx}`}>
+                      <label
+                        className={`flex cursor-pointer items-start gap-3 rounded-editorial border border-hairline bg-canvas p-3 text-xs transition-colors hover:bg-surface-alt ${
+                          !isChecklistUnlocked ? "opacity-75" : ""
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleStep(idx)}
+                          className="mt-0.5 h-4 w-4 rounded-editorial border-hairline accent-[var(--cb-accent)]"
+                        />
+                        <span
+                          className={
+                            checked
+                              ? "text-muted-ink line-through"
+                              : "text-ink"
+                          }
+                        >
+                          {step}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            <p className="mt-4 border-t border-hairline pt-3 text-[11px] leading-relaxed text-muted-ink">
+              CivicBridge is an independent intelligence tool, not an official
+              municipal filing portal. Any copied notice is for citizen or
+              reviewer follow-up only.
+            </p>
+          </section>
         </div>
 
         {/* Right Column: Private Evidence & Activity Timeline */}

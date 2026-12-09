@@ -2,6 +2,8 @@ import {
   AlertCircle,
   ImagePlus,
   Loader2,
+  Mic,
+  MicOff,
   RotateCcw,
   Trash2,
 } from "lucide-react";
@@ -29,6 +31,50 @@ interface FormErrors {
   photo?: string;
 }
 
+interface SpeechRecognitionResultAlternativeLike {
+  readonly transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  readonly isFinal: boolean;
+  readonly [index: number]: SpeechRecognitionResultAlternativeLike;
+  readonly length: number;
+}
+
+interface SpeechRecognitionEventLike {
+  readonly resultIndex: number;
+  readonly results: {
+    readonly length: number;
+    readonly [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionErrorEventLike {
+  readonly error: string;
+}
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
+}
+
 export function ReportSubmissionPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const resultsRef = useRef<HTMLDivElement | null>(null);
@@ -49,6 +95,10 @@ export function ReportSubmissionPage() {
   const [analysisResult, setAnalysisResult] =
     useState<CivicAnalysisResponse | null>(null);
 
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const [isListening, setIsListening] = useState(false);
+  const [dictationNote, setDictationNote] = useState<string | null>(null);
+
   useEffect(() => {
     return () => {
       if (photoPreviewUrl) {
@@ -57,7 +107,114 @@ export function ReportSubmissionPage() {
     };
   }, [photoPreviewUrl]);
 
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+    };
+  }, []);
+
   const todayIso = new Date().toISOString().split("T")[0] ?? "";
+
+  const toggleDictation = () => {
+    setDictationNote(null);
+
+    if (isListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setDictationNote(
+        "Voice dictation is unavailable in this browser. Please type your report or use Chrome/Edge.",
+      );
+      return;
+    }
+
+    try {
+      const recognition = new Ctor();
+      recognition.lang = "en-IN";
+      recognition.continuous = true;
+      recognition.interimResults = false;
+
+      recognition.onresult = (event: SpeechRecognitionEventLike) => {
+        const parts: string[] = [];
+        for (let i = event.resultIndex; i < event.results.length; i += 1) {
+          const item = event.results[i];
+          if (item && item.isFinal && item[0]?.transcript) {
+            parts.push(item[0].transcript.trim());
+          }
+        }
+        const chunk = parts.join(" ").trim();
+        if (chunk) {
+          setDescription((prev) =>
+            prev.trim() ? `${prev.trim()} ${chunk}` : chunk,
+          );
+          setErrors((prev) => ({
+            ...prev,
+            description: undefined,
+            submission: undefined,
+          }));
+        }
+      };
+
+      recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
+        setIsListening(false);
+        if (
+          event.error === "not-allowed" ||
+          event.error === "service-not-allowed"
+        ) {
+          setDictationNote(
+            "Microphone permission was denied. Allow microphone access or type your report below.",
+          );
+        } else if (event.error !== "aborted") {
+          setDictationNote(
+            "Voice dictation paused. You can retry or continue typing.",
+          );
+        }
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+      setIsListening(true);
+    } catch {
+      setIsListening(false);
+      setDictationNote(
+        "Unable to start voice dictation in this browser context.",
+      );
+    }
+  };
+
+  const applySamplePreset = (preset: "road_hazard" | "incomplete_garbage") => {
+    setErrors({});
+    setSubmitError(null);
+    setAnalysisResult(null);
+    setDictationNote(null);
+
+    if (preset === "road_hazard") {
+      setDescription(
+        "Two concrete slabs covering the roadside stormwater drain have caved in opposite Metro Pillar 42 on 100 Feet Road. Pedestrians and two-wheelers are forced into moving traffic during evening peak hours.",
+      );
+      setStateName("Karnataka");
+      setCity("Bengaluru");
+      setLocality("Indiranagar, 100 Feet Road");
+      setObservationDate(todayIso);
+    } else {
+      setDescription(
+        "Huge pile of uncollected garbage and construction rubble dumped on the corner near the market road since three days, blocking half the lane.",
+      );
+      setStateName("Maharashtra");
+      setCity("Mumbai");
+      setLocality("");
+      setObservationDate("");
+      removePhoto();
+    }
+  };
 
   const handleSelectedFile = (file: File | undefined) => {
     if (!file) return;
@@ -213,16 +370,70 @@ export function ReportSubmissionPage() {
         <div className="space-y-6 lg:col-span-7">
           {/* Description */}
           <div>
-            <label
-              htmlFor="incident-description"
-              className="block text-sm font-medium text-ink"
-            >
-              Incident description
-            </label>
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                Quick Test Presets:
+              </span>
+              <button
+                type="button"
+                onClick={() => applySamplePreset("road_hazard")}
+                className="rounded-editorial border border-hairline bg-surface px-2.5 py-1 text-xs text-ink transition-colors hover:bg-surface-alt"
+              >
+                Load Sample: Road Hazard
+              </button>
+              <button
+                type="button"
+                onClick={() => applySamplePreset("incomplete_garbage")}
+                className="rounded-editorial border border-hairline bg-surface px-2.5 py-1 text-xs text-ink transition-colors hover:bg-surface-alt"
+              >
+                Load Sample: Incomplete Garbage Report
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="incident-description"
+                className="block text-sm font-medium text-ink"
+              >
+                Incident description
+              </label>
+
+              <button
+                type="button"
+                onClick={toggleDictation}
+                aria-pressed={isListening}
+                className={`inline-flex items-center gap-1.5 rounded-editorial border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  isListening
+                    ? "border-accent bg-accent"
+                    : "border-hairline bg-surface text-ink hover:bg-surface-alt"
+                }`}
+              >
+                {isListening ? (
+                  <>
+                    <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+                    Listening... (Stop)
+                  </>
+                ) : (
+                  <>
+                    <Mic className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                    Dictate Report
+                  </>
+                )}
+              </button>
+            </div>
+
             <p className="mt-1 text-xs text-muted-ink">
               Optional if you attach a photograph. Include what failed, nearby
               landmarks, and impact.
             </p>
+            {dictationNote && (
+              <p
+                role="status"
+                className="mt-1.5 text-xs text-muted-ink"
+              >
+                {dictationNote}
+              </p>
+            )}
             <textarea
               id="incident-description"
               rows={5}

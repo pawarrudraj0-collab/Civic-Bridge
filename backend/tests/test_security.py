@@ -28,7 +28,7 @@ def test_security_headers_present_on_api_responses() -> None:
     assert res.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
     assert (
         res.headers.get("permissions-policy")
-        == "camera=(), microphone=(), geolocation=()"
+        == "camera=(), microphone=(self), geolocation=()"
     )
     csp = res.headers.get("content-security-policy", "")
     assert "default-src 'self'" in csp

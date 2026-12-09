@@ -25,6 +25,10 @@ async def get_health(settings: Settings = Depends(get_settings)) -> HealthRespon
             ),
             "verification_engine": "enabled",
             "duplicate_detection": "enabled_conservative",
-            "database_supabase": "planned_phase_04",
+            "database_supabase": (
+                "configured"
+                if (settings.supabase_url and settings.supabase_service_role_key)
+                else "missing_credentials"
+            ),
         },
     )

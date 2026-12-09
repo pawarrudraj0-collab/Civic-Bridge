@@ -15,7 +15,7 @@ def test_health_endpoint_returns_ok() -> None:
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["service"] == "CivicBridge"
-    assert payload["version"] == "0.2.0"
+    assert payload["version"] == "0.4.0"
     assert "timestamp" in payload
     assert payload["integrations"]["gemini_extraction"] in {
         "configured",
@@ -23,4 +23,7 @@ def test_health_endpoint_returns_ok() -> None:
     }
     assert payload["integrations"]["verification_engine"] == "enabled"
     assert payload["integrations"]["duplicate_detection"] == "enabled_conservative"
-    assert payload["integrations"]["database_supabase"] == "planned_phase_04"
+    assert payload["integrations"]["database_supabase"] in {
+        "configured",
+        "missing_credentials",
+    }

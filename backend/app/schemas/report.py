@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from enum import Enum
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Set
 
 from pydantic import BaseModel, Field
 
@@ -171,6 +171,127 @@ class DeterministicVerificationResponse(BaseModel):
     duplicate_candidates: List[DuplicateCandidateMatch] = Field(default_factory=list)
     human_review_required: bool = True
     explanation: str
+
+
+class ReportLifecycleStatus(str, Enum):
+    """Permitted lifecycle statuses for persisted civic reports."""
+
+    DRAFT = "draft"
+    NEEDS_INFORMATION = "needs_information"
+    AWAITING_HUMAN_REVIEW = "awaiting_human_review"
+    IN_REVIEW = "in_review"
+    ARCHIVED = "archived"
+
+
+ALLOWED_STATUS_TRANSITIONS: Dict[ReportLifecycleStatus, Set[ReportLifecycleStatus]] = {
+    ReportLifecycleStatus.DRAFT: {
+        ReportLifecycleStatus.AWAITING_HUMAN_REVIEW,
+        ReportLifecycleStatus.NEEDS_INFORMATION,
+        ReportLifecycleStatus.ARCHIVED,
+    },
+    ReportLifecycleStatus.NEEDS_INFORMATION: {
+        ReportLifecycleStatus.AWAITING_HUMAN_REVIEW,
+        ReportLifecycleStatus.ARCHIVED,
+    },
+    ReportLifecycleStatus.AWAITING_HUMAN_REVIEW: {
+        ReportLifecycleStatus.ARCHIVED,
+    },
+    ReportLifecycleStatus.IN_REVIEW: set(),
+    ReportLifecycleStatus.ARCHIVED: set(),
+}
+
+
+class SafeEvidenceMetadata(BaseModel):
+    """Sanitized evidence metadata exposed publicly (never includes storage_path)."""
+
+    id: str
+    original_filename: str
+    mime_type: str
+    file_size: int
+    created_at: datetime
+
+
+class PersistedVerificationRecord(BaseModel):
+    """Persisted verification audit record."""
+
+    id: str
+    verification_status: DeterministicVerificationStatus
+    overall_result: str
+    explanation: str
+    checks_performed: List[str] = Field(default_factory=list)
+    passed_checks: List[str] = Field(default_factory=list)
+    failed_checks: List[str] = Field(default_factory=list)
+    missing_information: List[str] = Field(default_factory=list)
+    inconsistencies: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    duplicate_candidates: List[DuplicateCandidateMatch] = Field(default_factory=list)
+    human_review_required: bool = True
+    created_at: datetime
+
+
+class ReportActivityItem(BaseModel):
+    """Persisted activity timeline item."""
+
+    id: str
+    activity_type: str
+    description: str
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class PersistedReportSummary(BaseModel):
+    """Sanitized report summary for paginated dashboard listings."""
+
+    id: str
+    report_reference: str
+    title: str
+    description: str
+    category: AnalysisCategory
+    severity: AnalysisSeverity
+    incident_type: str
+    state: Optional[str] = None
+    city: Optional[str] = None
+    locality: Optional[str] = None
+    observed_at: Optional[date] = None
+    status: ReportLifecycleStatus
+    verification_status: DeterministicVerificationStatus
+    created_at: datetime
+    updated_at: datetime
+
+
+class PaginatedReportsResponse(BaseModel):
+    """Paginated response returned by GET /api/reports."""
+
+    items: List[PersistedReportSummary]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+
+
+class PersistedReportDetail(PersistedReportSummary):
+    """Sanitized full report detail returned by GET /api/reports/{id}."""
+
+    ai_extraction: Dict[str, Any] = Field(default_factory=dict)
+    evidence: List[SafeEvidenceMetadata] = Field(default_factory=list)
+    latest_verification: Optional[PersistedVerificationRecord] = None
+    activity: List[ReportActivityItem] = Field(default_factory=list)
+
+
+class SignedEvidenceUrlResponse(BaseModel):
+    """Short-lived signed URL response for private evidence viewing."""
+
+    signed_url: str
+    expires_in_seconds: int
+    mime_type: str
+    original_filename: str
+
+
+class ReportStatusUpdateRequest(BaseModel):
+    """Input payload for PATCH /api/reports/{id}/status."""
+
+    status: str = Field(..., min_length=1, max_length=64)
+    note: Optional[str] = Field(default=None, max_length=500)
 
 
 class LocationInfo(BaseModel):

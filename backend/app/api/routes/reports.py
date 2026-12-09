@@ -1,9 +1,12 @@
-"""Civic report analysis API routes (Phase 02)."""
+"""Civic report analysis, verification, and persistence API routes."""
 
+import json
+import uuid
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from pydantic import ValidationError
 
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError
@@ -11,10 +14,19 @@ from app.schemas.report import (
     CivicAnalysisInput,
     CivicAnalysisResponse,
     DeterministicVerificationResponse,
+    PaginatedReportsResponse,
+    PersistedReportDetail,
+    ReportStatusUpdateRequest,
     ReportVerificationRequest,
+    SignedEvidenceUrlResponse,
 )
 from app.services.extraction import GeminiExtractionService, IncidentExtractionService
 from app.services.gemini_service import GeminiService
+from app.services.report_repository import (
+    SupabaseReportRepository,
+    get_supabase_client,
+)
+from app.services.storage import SupabaseEvidenceStorageService
 from app.services.verification import DeterministicVerificationEngine
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -41,6 +53,61 @@ def detect_image_mime_type(data: bytes) -> Optional[str]:
     return None
 
 
+async def _validate_optional_upload(
+    image: Optional[UploadFile],
+) -> tuple[Optional[bytes], Optional[str], Optional[str]]:
+    """Read and validate an optional uploaded image without writing temp files."""
+    has_upload = image is not None and bool(image.filename or image.content_type)
+    if not has_upload or image is None:
+        return None, None, None
+
+    declared_type = (image.content_type or "").lower().strip()
+    if declared_type not in ALLOWED_DECLARED_MIME_TYPES:
+        raise AppError(
+            message="Unsupported media type. Only JPEG, PNG, and WebP images are accepted.",
+            code="UNSUPPORTED_MEDIA_TYPE",
+            status_code=415,
+        )
+
+    raw = await image.read(MAX_IMAGE_BYTES + 1)
+    await image.close()
+
+    if len(raw) == 0:
+        raise AppError(
+            message="Uploaded image file is empty.",
+            code="INVALID_INPUT",
+            status_code=400,
+        )
+
+    if len(raw) > MAX_IMAGE_BYTES:
+        raise AppError(
+            message="Uploaded image exceeds the 5 MB maximum size limit.",
+            code="FILE_TOO_LARGE",
+            status_code=413,
+        )
+
+    detected_mime = detect_image_mime_type(raw)
+    if detected_mime is None:
+        raise AppError(
+            message="Invalid image content. Only genuine JPEG, PNG, and WebP files are accepted.",
+            code="UNSUPPORTED_MEDIA_TYPE",
+            status_code=415,
+        )
+
+    return raw, detected_mime, image.filename
+
+
+def _validate_uuid(report_id: str) -> str:
+    try:
+        return str(uuid.UUID(report_id))
+    except ValueError as exc:
+        raise AppError(
+            message="Invalid report identifier format.",
+            code="INVALID_INPUT",
+            status_code=400,
+        ) from exc
+
+
 def get_extraction_service(
     settings: Settings = Depends(get_settings),
 ) -> IncidentExtractionService:
@@ -51,6 +118,28 @@ def get_extraction_service(
 def get_verification_engine() -> DeterministicVerificationEngine:
     """Dependency provider for deterministic verification."""
     return DeterministicVerificationEngine()
+
+
+def get_report_repository(
+    settings: Settings = Depends(get_settings),
+) -> SupabaseReportRepository:
+    """Dependency provider for Supabase-backed report persistence."""
+    client = get_supabase_client(settings)
+    storage = SupabaseEvidenceStorageService(
+        client=client,
+        bucket_name=settings.supabase_storage_bucket,
+        signed_url_ttl_seconds=settings.signed_url_ttl_seconds,
+    )
+    return SupabaseReportRepository(client=client, storage_service=storage)
+
+
+def get_optional_report_repository(
+    settings: Settings = Depends(get_settings),
+) -> Optional[SupabaseReportRepository]:
+    """Return repository when Supabase is configured, or None otherwise."""
+    if not (settings.supabase_url and settings.supabase_service_role_key):
+        return None
+    return get_report_repository(settings)
 
 
 @router.post(
@@ -103,44 +192,7 @@ async def analyze_report(
                 status_code=400,
             ) from exc
 
-    image_bytes: Optional[bytes] = None
-    detected_mime: Optional[str] = None
-
-    has_upload = image is not None and bool(image.filename or image.content_type)
-    if has_upload and image is not None:
-        declared_type = (image.content_type or "").lower().strip()
-        if declared_type not in ALLOWED_DECLARED_MIME_TYPES:
-            raise AppError(
-                message="Unsupported media type. Only JPEG, PNG, and WebP images are accepted.",
-                code="UNSUPPORTED_MEDIA_TYPE",
-                status_code=415,
-            )
-
-        raw = await image.read(MAX_IMAGE_BYTES + 1)
-        await image.close()
-
-        if len(raw) == 0:
-            raise AppError(
-                message="Uploaded image file is empty.",
-                code="INVALID_INPUT",
-                status_code=400,
-            )
-
-        if len(raw) > MAX_IMAGE_BYTES:
-            raise AppError(
-                message="Uploaded image exceeds the 5 MB maximum size limit.",
-                code="FILE_TOO_LARGE",
-                status_code=413,
-            )
-
-        detected_mime = detect_image_mime_type(raw)
-        if detected_mime is None:
-            raise AppError(
-                message="Invalid image content. Only genuine JPEG, PNG, and WebP files are accepted.",
-                code="UNSUPPORTED_MEDIA_TYPE",
-                status_code=415,
-            )
-        image_bytes = raw
+    image_bytes, detected_mime, _ = await _validate_optional_upload(image)
 
     if not desc_clean and image_bytes is None:
         raise AppError(
@@ -179,6 +231,167 @@ async def analyze_report(
 async def verify_report(
     payload: ReportVerificationRequest,
     engine: DeterministicVerificationEngine = Depends(get_verification_engine),
+    repository: Optional[SupabaseReportRepository] = Depends(
+        get_optional_report_repository
+    ),
 ) -> DeterministicVerificationResponse:
-    """Evaluate extracted civic report data using deterministic Python rules."""
+    """Evaluate extracted civic report data using deterministic Python rules.
+
+    When Supabase is configured, duplicate candidates are fetched from the
+    database rather than trusting client-supplied candidate lists.
+    """
+    if repository is not None:
+        db_candidates = await repository.list_duplicate_candidates(limit=50)
+        payload = payload.model_copy(update={"existing_candidates": db_candidates})
+
     return engine.verify(payload)
+
+
+@router.post(
+    "",
+    response_model=PersistedReportDetail,
+    status_code=status.HTTP_201_CREATED,
+    summary="Persist an analyzed and verified civic report to Supabase",
+)
+async def create_report(
+    analysis_json: str = Form(...),
+    verification_json: str = Form(...),
+    observed_at: Optional[str] = Form(default=None),
+    image: Optional[UploadFile] = File(default=None),
+    repository: SupabaseReportRepository = Depends(get_report_repository),
+) -> PersistedReportDetail:
+    """Persist report details, optional private evidence, verification history, and activity."""
+    try:
+        analysis = CivicAnalysisResponse.model_validate(json.loads(analysis_json))
+        verification = DeterministicVerificationResponse.model_validate(
+            json.loads(verification_json)
+        )
+    except (json.JSONDecodeError, ValidationError) as exc:
+        raise AppError(
+            message="Invalid analysis or verification payload.",
+            code="INVALID_INPUT",
+            status_code=400,
+        ) from exc
+
+    parsed_observed_at: Optional[date] = None
+    if observed_at and observed_at.strip():
+        try:
+            parsed_observed_at = date.fromisoformat(observed_at.strip())
+        except ValueError as exc:
+            raise AppError(
+                message="Observation date must be a valid ISO date (YYYY-MM-DD).",
+                code="INVALID_INPUT",
+                status_code=400,
+            ) from exc
+
+    image_bytes, detected_mime, original_filename = await _validate_optional_upload(
+        image
+    )
+
+    return await repository.create_report(
+        analysis=analysis,
+        verification=verification,
+        observed_at=parsed_observed_at,
+        image_bytes=image_bytes,
+        image_mime_type=detected_mime,
+        original_filename=original_filename,
+    )
+
+
+@router.get(
+    "",
+    response_model=PaginatedReportsResponse,
+    summary="List persisted civic reports with pagination and filters",
+)
+async def list_reports(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=10, ge=1, le=50),
+    search: Optional[str] = Query(default=None, max_length=120),
+    category: Optional[str] = Query(default=None, max_length=64),
+    state: Optional[str] = Query(default=None, max_length=120),
+    city: Optional[str] = Query(default=None, max_length=120),
+    status_filter: Optional[str] = Query(default=None, alias="status", max_length=64),
+    verification_status: Optional[str] = Query(default=None, max_length=64),
+    repository: SupabaseReportRepository = Depends(get_report_repository),
+) -> PaginatedReportsResponse:
+    """Retrieve paginated civic reports from Supabase."""
+    return await repository.list_reports(
+        page=page,
+        page_size=page_size,
+        search=search,
+        category=category,
+        state=state,
+        city=city,
+        status=status_filter,
+        verification_status=verification_status,
+    )
+
+
+@router.get(
+    "/reference/{reference}",
+    response_model=PersistedReportDetail,
+    summary="Retrieve a civic report by its public reference code",
+)
+async def get_report_by_reference(
+    reference: str,
+    repository: SupabaseReportRepository = Depends(get_report_repository),
+) -> PersistedReportDetail:
+    """Retrieve a sanitized civic report using its CB-YYYY-XXXXXXXX reference."""
+    return await repository.get_report_by_reference(reference.strip().upper())
+
+
+@router.get(
+    "/{report_id}",
+    response_model=PersistedReportDetail,
+    summary="Retrieve full details for a persisted civic report",
+)
+async def get_report_detail(
+    report_id: str,
+    repository: SupabaseReportRepository = Depends(get_report_repository),
+) -> PersistedReportDetail:
+    """Return sanitized report details, latest verification, and activity history."""
+    validated_id = _validate_uuid(report_id)
+    return await repository.get_report_by_id(validated_id)
+
+
+@router.get(
+    "/{report_id}/evidence",
+    response_model=SignedEvidenceUrlResponse,
+    summary="Generate a short-lived signed URL for private evidence viewing",
+)
+async def get_report_evidence_url(
+    report_id: str,
+    settings: Settings = Depends(get_settings),
+    repository: SupabaseReportRepository = Depends(get_report_repository),
+) -> SignedEvidenceUrlResponse:
+    """Issue a short-lived signed URL for private bucket evidence."""
+    validated_id = _validate_uuid(report_id)
+    storage_path, mime_type, original_filename = (
+        await repository.get_evidence_for_report(validated_id)
+    )
+    signed_url = await repository._storage.get_evidence_url(storage_path)
+    return SignedEvidenceUrlResponse(
+        signed_url=signed_url,
+        expires_in_seconds=settings.signed_url_ttl_seconds,
+        mime_type=mime_type,
+        original_filename=original_filename,
+    )
+
+
+@router.patch(
+    "/{report_id}/status",
+    response_model=PersistedReportDetail,
+    summary="Update report lifecycle status using explicit safe transitions",
+)
+async def update_report_status(
+    report_id: str,
+    payload: ReportStatusUpdateRequest,
+    repository: SupabaseReportRepository = Depends(get_report_repository),
+) -> PersistedReportDetail:
+    """Apply an explicitly permitted lifecycle status transition."""
+    validated_id = _validate_uuid(report_id)
+    return await repository.update_status(
+        report_id=validated_id,
+        requested_status=payload.status,
+        note=payload.note,
+    )

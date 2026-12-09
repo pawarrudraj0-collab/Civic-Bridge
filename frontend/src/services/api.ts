@@ -3,6 +3,9 @@ import type {
   CivicAnalysisResponse,
   DeterministicVerificationResponse,
   HealthResponse,
+  PaginatedReportsResponse,
+  PersistedReportDetail,
+  SignedEvidenceUrlResponse,
   VerifyReportPayload,
 } from "../types/civic";
 
@@ -18,6 +21,28 @@ export class ApiClientError extends Error {
   }
 }
 
+async function parseApiError(
+  response: Response,
+  fallbackMessage: string,
+): Promise<ApiClientError> {
+  let message = `${fallbackMessage} (HTTP ${response.status}).`;
+  let code = "API_ERROR";
+  try {
+    const body = (await response.json()) as {
+      error?: { code?: string; message?: string };
+    };
+    if (body.error?.message) {
+      message = body.error.message;
+    }
+    if (body.error?.code) {
+      code = body.error.code;
+    }
+  } catch {
+    // Keep default fallback
+  }
+  return new ApiClientError(message, response.status, code);
+}
+
 export async function fetchHealthStatus(
   signal?: AbortSignal,
 ): Promise<HealthResponse> {
@@ -28,10 +53,7 @@ export async function fetchHealthStatus(
   });
 
   if (!response.ok) {
-    throw new ApiClientError(
-      `Backend health check failed with HTTP ${response.status}`,
-      response.status,
-    );
+    throw await parseApiError(response, "Backend health check failed");
   }
 
   return (await response.json()) as HealthResponse;
@@ -69,22 +91,7 @@ export async function analyzeReport(
   });
 
   if (!response.ok) {
-    let message = `Analysis request failed (HTTP ${response.status}).`;
-    let code = "API_ERROR";
-    try {
-      const body = (await response.json()) as {
-        error?: { code?: string; message?: string };
-      };
-      if (body.error?.message) {
-        message = body.error.message;
-      }
-      if (body.error?.code) {
-        code = body.error.code;
-      }
-    } catch {
-      // Keep default message if response body is not JSON
-    }
-    throw new ApiClientError(message, response.status, code);
+    throw await parseApiError(response, "Analysis request failed");
   }
 
   return (await response.json()) as CivicAnalysisResponse;
@@ -105,23 +112,123 @@ export async function verifyReport(
   });
 
   if (!response.ok) {
-    let message = `Verification request failed (HTTP ${response.status}).`;
-    let code = "API_ERROR";
-    try {
-      const body = (await response.json()) as {
-        error?: { code?: string; message?: string };
-      };
-      if (body.error?.message) {
-        message = body.error.message;
-      }
-      if (body.error?.code) {
-        code = body.error.code;
-      }
-    } catch {
-      // Keep default message
-    }
-    throw new ApiClientError(message, response.status, code);
+    throw await parseApiError(response, "Verification request failed");
   }
 
   return (await response.json()) as DeterministicVerificationResponse;
+}
+
+export async function saveReport(
+  payload: {
+    analysis: CivicAnalysisResponse;
+    verification: DeterministicVerificationResponse;
+    observedAt?: string;
+    image?: File | null;
+  },
+  signal?: AbortSignal,
+): Promise<PersistedReportDetail> {
+  const formData = new FormData();
+  formData.append("analysis_json", JSON.stringify(payload.analysis));
+  formData.append("verification_json", JSON.stringify(payload.verification));
+  if (payload.observedAt?.trim()) {
+    formData.append("observed_at", payload.observedAt.trim());
+  }
+  if (payload.image) {
+    formData.append("image", payload.image);
+  }
+
+  const response = await fetch("/api/reports", {
+    method: "POST",
+    body: formData,
+    signal,
+  });
+
+  if (!response.ok) {
+    throw await parseApiError(response, "Failed to save report");
+  }
+
+  return (await response.json()) as PersistedReportDetail;
+}
+
+export interface ListReportsParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  category?: string;
+  state?: string;
+  city?: string;
+  status?: string;
+  verificationStatus?: string;
+}
+
+export async function fetchReports(
+  params: ListReportsParams = {},
+  signal?: AbortSignal,
+): Promise<PaginatedReportsResponse> {
+  const query = new URLSearchParams();
+  if (params.page) query.set("page", String(params.page));
+  if (params.pageSize) query.set("page_size", String(params.pageSize));
+  if (params.search?.trim()) query.set("search", params.search.trim());
+  if (params.category && params.category !== "all") {
+    query.set("category", params.category);
+  }
+  if (params.state && params.state !== "all") {
+    query.set("state", params.state);
+  }
+  if (params.city?.trim()) query.set("city", params.city.trim());
+  if (params.status && params.status !== "all") {
+    query.set("status", params.status);
+  }
+  if (params.verificationStatus && params.verificationStatus !== "all") {
+    query.set("verification_status", params.verificationStatus);
+  }
+
+  const response = await fetch(`/api/reports?${query.toString()}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw await parseApiError(response, "Unable to load reports");
+  }
+
+  return (await response.json()) as PaginatedReportsResponse;
+}
+
+export async function fetchReportById(
+  id: string,
+  signal?: AbortSignal,
+): Promise<PersistedReportDetail> {
+  const response = await fetch(`/api/reports/${encodeURIComponent(id)}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+
+  if (!response.ok) {
+    throw await parseApiError(response, "Unable to load report details");
+  }
+
+  return (await response.json()) as PersistedReportDetail;
+}
+
+export async function fetchReportEvidenceUrl(
+  id: string,
+  signal?: AbortSignal,
+): Promise<SignedEvidenceUrlResponse> {
+  const response = await fetch(
+    `/api/reports/${encodeURIComponent(id)}/evidence`,
+    {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal,
+    },
+  );
+
+  if (!response.ok) {
+    throw await parseApiError(response, "Unable to load evidence image");
+  }
+
+  return (await response.json()) as SignedEvidenceUrlResponse;
 }

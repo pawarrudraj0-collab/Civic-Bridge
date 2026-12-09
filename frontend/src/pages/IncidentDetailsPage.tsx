@@ -1,46 +1,154 @@
 import {
-  AlertTriangle,
+  AlertCircle,
   ArrowLeft,
+  Building2,
   Calendar,
   Camera,
   CheckCircle2,
   MapPin,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  XCircle,
 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { DemoNoticeBanner } from "../components/DemoNoticeBanner";
-import { StatusBadge } from "../components/StatusBadge";
-import { CATEGORY_LABELS, DEMO_REPORTS } from "../data/demoReports";
+import { fetchReportById, fetchReportEvidenceUrl } from "../services/api";
+import type {
+  DeterministicVerificationStatus,
+  PersistedReportDetail,
+  SignedEvidenceUrlResponse,
+} from "../types/civic";
+
+const VERIFICATION_DISPLAY: Record<
+  DeterministicVerificationStatus,
+  { label: string; style: string }
+> = {
+  evidence_sufficient: {
+    label: "Evidence Sufficient (Human Review Pending)",
+    style:
+      "border-forest/40 bg-forest/10 text-forest dark:border-lime/40 dark:bg-lime/15 dark:text-lime",
+  },
+  needs_information: {
+    label: "Needs Additional Information",
+    style:
+      "border-amber-700/35 bg-amber-500/10 text-amber-800 dark:border-amber-400/40 dark:text-amber-300",
+  },
+  unverified: {
+    label: "Unverified",
+    style:
+      "border-red-700/35 bg-red-500/10 text-red-800 dark:border-red-400/40 dark:text-red-300",
+  },
+};
 
 export function IncidentDetailsPage() {
   const { id } = useParams<{ id: string }>();
-  const report = DEMO_REPORTS.find(
-    (item) => item.id === id || item.referenceCode === id,
+
+  const [report, setReport] = useState<PersistedReportDetail | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [signedEvidence, setSignedEvidence] =
+    useState<SignedEvidenceUrlResponse | null>(null);
+  const [isLoadingEvidence, setIsLoadingEvidence] = useState(false);
+  const [evidenceError, setEvidenceError] = useState<string | null>(null);
+
+  const loadDetail = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!id) return;
+      setIsLoading(true);
+      setError(null);
+      try {
+        const detail = await fetchReportById(id, signal);
+        setReport(detail);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load incident dossier.",
+        );
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [id],
   );
 
-  if (!report) {
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadDetail(controller.signal);
+    return () => controller.abort();
+  }, [loadDetail]);
+
+  const handleLoadEvidence = async () => {
+    if (!id) return;
+    setIsLoadingEvidence(true);
+    setEvidenceError(null);
+    try {
+      const res = await fetchReportEvidenceUrl(id);
+      setSignedEvidence(res);
+    } catch (err) {
+      setEvidenceError(
+        err instanceof Error
+          ? err.message
+          : "Unable to generate signed evidence URL.",
+      );
+    } finally {
+      setIsLoadingEvidence(false);
+    }
+  };
+
+  if (isLoading) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6">
-        <p className="font-mono text-xs uppercase tracking-widest text-accent">
-          Record Not Found
-        </p>
-        <h1 className="mt-2 text-2xl font-semibold text-ink">
-          Incident dossier &ldquo;{id}&rdquo; could not be located
-        </h1>
-        <p className="mt-2 text-sm text-muted-ink">
-          In Phase 01, only illustrative sample dossiers are available. Return
-          to the dashboard to inspect an active sample record.
-        </p>
-        <Link
-          to="/dashboard"
-          className="mt-6 inline-flex items-center gap-2 rounded-editorial bg-accent px-4 py-2.5 text-sm font-medium"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Back to Dashboard
-        </Link>
+      <div className="mx-auto max-w-6xl space-y-6 px-4 py-12 sm:px-6 lg:px-8">
+        <div className="h-4 w-48 animate-pulse rounded bg-surface-alt" />
+        <div className="h-8 w-2/3 animate-pulse rounded bg-surface-alt" />
+        <div className="grid gap-6 lg:grid-cols-12">
+          <div className="h-64 animate-pulse rounded-editorial bg-surface lg:col-span-7" />
+          <div className="h-64 animate-pulse rounded-editorial bg-surface lg:col-span-5" />
+        </div>
       </div>
     );
   }
+
+  if (error || !report) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6">
+        <AlertCircle
+          className="mx-auto h-8 w-8 text-red-600 dark:text-red-400"
+          aria-hidden="true"
+        />
+        <h1 className="mt-3 text-2xl font-semibold text-ink">
+          Unable to load incident dossier
+        </h1>
+        <p className="mt-2 text-sm text-muted-ink">
+          {error ?? "The requested report could not be found."}
+        </p>
+        <div className="mt-6 flex justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => void loadDetail()}
+            className="inline-flex items-center gap-1.5 rounded-editorial border border-hairline bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-surface-alt"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            Retry
+          </button>
+          <Link
+            to="/dashboard"
+            className="inline-flex items-center gap-2 rounded-editorial bg-accent px-4 py-2 text-sm font-medium"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back to Dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const ver = report.latest_verification;
+  const ai = report.ai_extraction;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
@@ -49,26 +157,19 @@ export function IncidentDetailsPage() {
         className="inline-flex items-center gap-1.5 text-sm text-muted-ink hover:text-ink"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        Back to Intelligence Dashboard
+        Back to Persisted Reports
       </Link>
-
-      <div className="mt-5">
-        <DemoNoticeBanner
-          title="Sample Dossier"
-          message="This detail view is populated from the Phase 01 demo dataset and structured to match future Gemini extraction and deterministic verification API payloads."
-        />
-      </div>
 
       {/* Header */}
       <div className="mt-6 flex flex-col justify-between gap-4 border-b border-hairline pb-6 sm:flex-row sm:items-start">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-mono text-sm font-medium text-accent">
-              {report.referenceCode}
+            <span className="font-mono text-sm font-semibold text-accent">
+              {report.report_reference}
             </span>
             <span className="text-muted-ink">·</span>
             <span className="font-mono text-xs uppercase tracking-wider text-muted-ink">
-              {CATEGORY_LABELS[report.category]}
+              {report.category.replace("_", " ")} · Severity: {report.severity}
             </span>
           </div>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
@@ -77,17 +178,61 @@ export function IncidentDetailsPage() {
         </div>
 
         <div className="flex shrink-0 flex-col items-start gap-1.5 sm:items-end">
-          <StatusBadge status={report.verification.status} />
+          <span
+            className={`inline-flex items-center rounded-editorial border px-2.5 py-0.5 font-mono text-xs font-medium ${VERIFICATION_DISPLAY[report.verification_status].style}`}
+          >
+            {VERIFICATION_DISPLAY[report.verification_status].label}
+          </span>
           <span className="font-mono text-xs text-muted-ink">
-            Completeness Score: {report.verification.completenessScore}%
+            Lifecycle Status: {report.status}
           </span>
         </div>
       </div>
 
-      {/* Main Two-Column Dossier */}
+      {/* Four-Layer Epistemic Separation Banner */}
+      <section
+        aria-label="Verification and authority status summary"
+        className="mt-6 grid gap-px border border-hairline bg-[var(--cb-border)] sm:grid-cols-2 lg:grid-cols-4"
+      >
+        <div className="bg-surface p-4">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+            1. AI Interpretation
+          </p>
+          <p className="mt-1 text-xs font-medium text-ink">
+            Gemini structured extraction ({report.incident_type})
+          </p>
+        </div>
+        <div className="bg-surface p-4">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+            2. Deterministic Validation
+          </p>
+          <p className="mt-1 text-xs font-medium text-ink">
+            {ver ? ver.verification_status : report.verification_status}
+          </p>
+        </div>
+        <div className="bg-surface p-4">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+            3. Human Review Status
+          </p>
+          <p className="mt-1 text-xs font-medium text-ink">
+            {ver?.human_review_required !== false
+              ? "Required — Pending Human Review"
+              : "Reviewed"}
+          </p>
+        </div>
+        <div className="bg-surface p-4">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+            4. Official Government Confirmation
+          </p>
+          <p className="mt-1 text-xs font-medium text-muted-ink">
+            None (not submitted to or confirmed by authorities)
+          </p>
+        </div>
+      </section>
+
       <div className="mt-8 grid gap-8 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
-          {/* Citizen Description */}
+          {/* Core Details */}
           <section className="rounded-editorial border border-hairline bg-surface p-6">
             <h2 className="font-mono text-xs uppercase tracking-wider text-muted-ink">
               Incident Details
@@ -107,10 +252,11 @@ export function IncidentDetailsPage() {
                     Location
                   </p>
                   <p className="mt-0.5 font-medium text-ink">
-                    {report.location.locality}
+                    {report.locality ?? "Locality not provided"}
                   </p>
                   <p className="text-xs text-muted-ink">
-                    {report.location.city}, {report.location.state}
+                    {[report.city, report.state].filter(Boolean).join(", ") ||
+                      "City/State not provided"}
                   </p>
                 </div>
               </div>
@@ -122,171 +268,255 @@ export function IncidentDetailsPage() {
                 />
                 <div>
                   <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                    Observation Date
+                    Dates
                   </p>
-                  <p className="mt-0.5 font-mono font-medium text-ink">
-                    {report.observationDate}
+                  <p className="mt-0.5 font-mono text-xs font-medium text-ink">
+                    Observed: {report.observed_at ?? "Not provided"}
                   </p>
                   <p className="text-xs text-muted-ink">
                     Submitted:{" "}
-                    {new Date(report.submittedAt).toLocaleDateString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                      year: "numeric",
-                    })}
+                    {new Date(report.created_at).toLocaleString("en-IN")}
                   </p>
                 </div>
               </div>
             </div>
           </section>
 
-          {/* Extracted Intelligence */}
+          {/* 1. AI-Generated Interpretations */}
           <section className="rounded-editorial border border-hairline bg-surface p-6">
-            <div className="flex items-center justify-between">
-              <h2 className="font-mono text-xs uppercase tracking-wider text-muted-ink">
-                Extracted Information (Schema Preview)
-              </h2>
-              <span className="font-mono text-xs text-accent">
-                Severity: {report.extracted.severity}
-              </span>
-            </div>
+            <h2 className="font-mono text-xs uppercase tracking-wider text-muted-ink">
+              1. AI-Generated Interpretations (Unverified)
+            </h2>
 
-            <p className="mt-3 text-sm leading-relaxed text-ink">
-              {report.extracted.summary}
-            </p>
+            {ai.suggested_department && (
+              <div className="mt-3 flex items-start gap-2.5 rounded-editorial border border-hairline bg-canvas p-3.5 text-xs">
+                <Building2
+                  className="mt-0.5 h-4 w-4 shrink-0 text-accent"
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="font-semibold text-ink">
+                    Suggested Department: {ai.suggested_department.name} (
+                    {ai.suggested_department.confirmed
+                      ? "Confirmed"
+                      : "Unconfirmed"}
+                    )
+                  </p>
+                  <p className="mt-0.5 text-muted-ink">
+                    {ai.suggested_department.reason}
+                  </p>
+                </div>
+              </div>
+            )}
 
-            <dl className="mt-4 grid gap-4 border-t border-hairline pt-4 text-sm sm:grid-cols-2">
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div>
-                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                  Affected Asset
-                </dt>
-                <dd className="mt-1 font-medium text-ink">
-                  {report.extracted.affectedAsset}
-                </dd>
-              </div>
-              <div>
-                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                  Candidate Department
-                </dt>
-                <dd className="mt-1 font-medium text-ink">
-                  {report.extracted.recommendedDepartment}
-                </dd>
-              </div>
-              <div className="sm:col-span-2">
-                <dt className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                  Extracted Landmarks
-                </dt>
-                <dd className="mt-1.5 flex flex-wrap gap-2">
-                  {report.extracted.landmarks.map((lm) => (
-                    <span
-                      key={lm}
-                      className="rounded-editorial border border-hairline bg-canvas px-2.5 py-1 font-mono text-xs text-ink"
-                    >
-                      {lm}
-                    </span>
-                  ))}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          {/* Missing Info & Next Steps */}
-          <section className="grid gap-6 sm:grid-cols-2">
-            <div className="rounded-editorial border border-hairline bg-surface p-5">
-              <h2 className="font-mono text-xs uppercase tracking-wider text-muted-ink">
-                Missing Information
-              </h2>
-              {report.verification.missingFields.length === 0 ? (
-                <p className="mt-3 flex items-center gap-2 text-sm text-accent">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  All required verification fields present.
+                <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                  User-Provided Facts
                 </p>
-              ) : (
-                <ul className="mt-3 space-y-2 text-sm text-ink">
-                  {report.verification.missingFields.map((item) => (
-                    <li key={item} className="flex items-start gap-2">
-                      <AlertTriangle
-                        className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
-                        aria-hidden="true"
-                      />
-                      <span>{item}</span>
-                    </li>
-                  ))}
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-ink">
+                  {(ai.user_provided_facts ?? []).length > 0 ? (
+                    ai.user_provided_facts!.map((f, i) => <li key={i}>{f}</li>)
+                  ) : (
+                    <li className="text-muted-ink">None recorded</li>
+                  )}
                 </ul>
-              )}
-            </div>
-
-            <div className="rounded-editorial border border-hairline bg-surface p-5">
-              <h2 className="font-mono text-xs uppercase tracking-wider text-muted-ink">
-                Recommended Next Steps
-              </h2>
-              <ul className="mt-3 list-disc space-y-2 pl-4 text-sm text-ink">
-                {report.verification.recommendedNextSteps.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ul>
+              </div>
+              <div>
+                <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                  Visual Observations (AI)
+                </p>
+                <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-ink">
+                  {(ai.visual_observations ?? []).length > 0 ? (
+                    ai.visual_observations!.map((v, i) => <li key={i}>{v}</li>)
+                  ) : (
+                    <li className="text-muted-ink">None recorded</li>
+                  )}
+                </ul>
+              </div>
             </div>
           </section>
+
+          {/* 2. Deterministic Validation Results */}
+          {ver && (
+            <section className="rounded-editorial border border-hairline bg-surface p-6">
+              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                2. Deterministic Validation Results
+              </div>
+              <p className="mt-2 text-sm font-medium text-ink">
+                {ver.overall_result}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-ink">
+                {ver.explanation}
+              </p>
+
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <div className="rounded-editorial border border-hairline bg-canvas p-3.5">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                    Passed Checks ({ver.passed_checks.length})
+                  </p>
+                  <ul className="mt-2 space-y-1 text-xs text-ink">
+                    {ver.passed_checks.map((c) => (
+                      <li key={c} className="flex items-center gap-1.5">
+                        <CheckCircle2
+                          className="h-3.5 w-3.5 text-accent"
+                          aria-hidden="true"
+                        />
+                        {c}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="rounded-editorial border border-hairline bg-canvas p-3.5">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
+                    Failed Checks ({ver.failed_checks.length})
+                  </p>
+                  {ver.failed_checks.length === 0 ? (
+                    <p className="mt-2 text-xs text-muted-ink">None</p>
+                  ) : (
+                    <ul className="mt-2 space-y-1 text-xs text-ink">
+                      {ver.failed_checks.map((c) => (
+                        <li key={c} className="flex items-center gap-1.5">
+                          <XCircle
+                            className="h-3.5 w-3.5 text-red-600 dark:text-red-400"
+                            aria-hidden="true"
+                          />
+                          {c}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+
+              {ver.missing_information.length > 0 && (
+                <div className="mt-4 rounded-editorial border border-amber-700/35 bg-amber-500/10 p-3.5 text-xs dark:border-amber-400/40">
+                  <p className="font-semibold text-ink">Missing Information</p>
+                  <ul className="mt-1 list-disc pl-4 text-muted-ink">
+                    {ver.missing_information.map((m, i) => (
+                      <li key={i}>{m}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
         </div>
 
-        {/* Right Column: Evidence Preview & Activity Timeline */}
+        {/* Right Column: Private Evidence & Activity Timeline */}
         <div className="space-y-6 lg:col-span-5">
           <section className="rounded-editorial border border-hairline bg-surface p-6">
             <h2 className="font-mono text-xs uppercase tracking-wider text-muted-ink">
-              Evidence Preview
+              Private Evidence Storage
             </h2>
-            <div className="mt-3 flex flex-col items-center justify-center rounded-editorial border border-dashed border-hairline bg-canvas px-4 py-10 text-center">
-              <Camera className="h-7 w-7 text-muted-ink" aria-hidden="true" />
-              <p className="mt-3 font-mono text-xs font-medium text-ink">
-                {report.evidence.hasPhoto
-                  ? report.evidence.filename
-                  : "No photograph attached"}
-              </p>
-              <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-muted-ink">
-                {report.evidence.capturedContext}
-              </p>
-            </div>
-            <div className="mt-4 border-t border-hairline pt-3">
-              <p className="font-mono text-[11px] uppercase tracking-wider text-muted-ink">
-                Consistency Notes
-              </p>
-              <ul className="mt-2 space-y-1.5 text-xs text-muted-ink">
-                {report.verification.consistencyNotes.map((note) => (
-                  <li key={note}>• {note}</li>
+            {report.evidence.length === 0 ? (
+              <div className="mt-3 flex flex-col items-center justify-center rounded-editorial border border-dashed border-hairline bg-canvas px-4 py-8 text-center">
+                <Camera
+                  className="h-6 w-6 text-muted-ink"
+                  aria-hidden="true"
+                />
+                <p className="mt-2 text-xs text-muted-ink">
+                  No photograph was attached to this report.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-3 space-y-3">
+                {report.evidence.map((ev) => (
+                  <div
+                    key={ev.id}
+                    className="rounded-editorial border border-hairline bg-canvas p-3.5 text-xs"
+                  >
+                    <p className="font-mono font-medium text-ink">
+                      {ev.original_filename}
+                    </p>
+                    <p className="mt-1 font-mono text-muted-ink">
+                      {ev.mime_type} · {(ev.file_size / 1024).toFixed(1)} KB
+                    </p>
+                  </div>
                 ))}
-              </ul>
-            </div>
+
+                {!signedEvidence ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadEvidence()}
+                    disabled={isLoadingEvidence}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-editorial border border-hairline bg-canvas px-4 py-2 text-xs font-medium text-ink hover:bg-surface-alt disabled:opacity-60"
+                  >
+                    {isLoadingEvidence
+                      ? "Generating Short-Lived Signed URL..."
+                      : "Load Private Evidence Preview"}
+                  </button>
+                ) : (
+                  <div className="space-y-2">
+                    <img
+                      src={signedEvidence.signed_url}
+                      alt={signedEvidence.original_filename}
+                      className="h-56 w-full rounded-editorial border border-hairline object-cover"
+                    />
+                    <div className="flex items-center justify-between text-[11px] text-muted-ink">
+                      <span>
+                        Signed URL (expires in{" "}
+                        {signedEvidence.expires_in_seconds}s)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleLoadEvidence()}
+                        className="text-accent hover:underline"
+                      >
+                        Refresh URL
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {evidenceError && (
+                  <p className="text-xs text-red-700 dark:text-red-400">
+                    {evidenceError}
+                  </p>
+                )}
+              </div>
+            )}
           </section>
 
           <section className="rounded-editorial border border-hairline bg-surface p-6">
             <h2 className="font-mono text-xs uppercase tracking-wider text-muted-ink">
               Activity Timeline
             </h2>
-            <ol className="mt-4 space-y-4 border-l border-hairline pl-4">
-              {report.timeline.map((event, idx) => (
-                <li key={`${event.timestamp}-${idx}`} className="relative">
-                  <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-accent" />
-                  <p className="font-mono text-[11px] text-muted-ink">
-                    {new Date(event.timestamp).toLocaleString("en-IN", {
-                      day: "2-digit",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}{" "}
-                    · {event.actor}
-                  </p>
-                  <p className="mt-0.5 text-sm font-medium text-ink">
-                    {event.action}
-                  </p>
-                  {event.note && (
-                    <p className="mt-0.5 text-xs text-muted-ink">
-                      {event.note}
+            {report.activity.length === 0 ? (
+              <p className="mt-3 text-xs text-muted-ink">
+                No activity events recorded.
+              </p>
+            ) : (
+              <ol className="mt-4 space-y-4 border-l border-hairline pl-4">
+                {report.activity.map((event) => (
+                  <li key={event.id} className="relative">
+                    <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-accent" />
+                    <p className="font-mono text-[11px] text-muted-ink">
+                      {new Date(event.created_at).toLocaleString("en-IN")} ·{" "}
+                      {event.activity_type}
                     </p>
-                  )}
-                </li>
-              ))}
-            </ol>
+                    <p className="mt-0.5 text-sm text-ink">
+                      {event.description}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
           </section>
+
+          <div className="flex items-start gap-2.5 rounded-editorial border border-hairline bg-surface-alt p-4 text-xs text-muted-ink">
+            <ShieldAlert
+              className="mt-0.5 h-4 w-4 shrink-0 text-accent"
+              aria-hidden="true"
+            />
+            <p>
+              CivicBridge records citizen observations for structured triage.
+              Records shown here have not been officially verified by a
+              municipal authority.
+            </p>
+          </div>
         </div>
       </div>
     </div>

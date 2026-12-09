@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = Field(default="CivicBridge", alias="APP_NAME")
-    app_version: str = "0.2.0"
+    app_version: str = "0.4.0"
     app_env: str = Field(default="development", alias="APP_ENV")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     port: int = Field(default=8080, alias="PORT")
@@ -33,6 +33,18 @@ class Settings(BaseSettings):
     gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
     gemini_timeout_seconds: float = Field(
         default=30.0, alias="GEMINI_TIMEOUT_SECONDS"
+    )
+
+    # Supabase configuration (backend-only)
+    supabase_url: Optional[str] = Field(default=None, alias="SUPABASE_URL")
+    supabase_service_role_key: Optional[str] = Field(
+        default=None, alias="SUPABASE_SERVICE_ROLE_KEY"
+    )
+    supabase_storage_bucket: str = Field(
+        default="civic-evidence", alias="SUPABASE_STORAGE_BUCKET"
+    )
+    signed_url_ttl_seconds: int = Field(
+        default=60, alias="SIGNED_URL_TTL_SECONDS"
     )
 
     static_dir: Path = Field(

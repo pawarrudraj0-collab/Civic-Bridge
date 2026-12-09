@@ -1,9 +1,11 @@
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
   Building2,
   CheckCircle2,
   Clock,
+  Copy,
   Edit3,
   Eye,
   FileText,
@@ -11,12 +13,14 @@ import {
   Loader2,
   MapPin,
   RotateCcw,
+  Save,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
-import { verifyReport } from "../services/api";
+import { saveReport, verifyReport } from "../services/api";
 import type {
   AnalysisCategory,
   AnalysisSeverity,
@@ -24,6 +28,7 @@ import type {
   DeterministicVerificationResponse,
   DeterministicVerificationStatus,
   ImageConsistencyStatus,
+  PersistedReportDetail,
 } from "../types/civic";
 
 const CATEGORY_DISPLAY: Record<AnalysisCategory, string> = {
@@ -87,6 +92,7 @@ interface AnalysisResultsProps {
   result: CivicAnalysisResponse;
   observedAt?: string;
   hasImage?: boolean;
+  imageFile?: File | null;
   onEditResubmit: () => void;
 }
 
@@ -94,6 +100,7 @@ export function AnalysisResults({
   result,
   observedAt,
   hasImage = false,
+  imageFile = null,
   onEditResubmit,
 }: AnalysisResultsProps) {
   const [isVerifying, setIsVerifying] = useState(false);
@@ -101,10 +108,41 @@ export function AnalysisResults({
   const [verification, setVerification] =
     useState<DeterministicVerificationResponse | null>(null);
 
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedReport, setSavedReport] = useState<PersistedReportDetail | null>(
+    null,
+  );
+
   useEffect(() => {
     setVerification(null);
     setVerifyError(null);
+    setSavedReport(null);
+    setSaveError(null);
   }, [result]);
+
+  const handleSaveReport = async () => {
+    if (!verification || isSaving || savedReport) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      const persisted = await saveReport({
+        analysis: result,
+        verification,
+        observedAt,
+        image: imageFile,
+      });
+      setSavedReport(persisted);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : "Unable to save the report right now.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const handleRunVerification = async () => {
     setIsVerifying(true);
@@ -557,24 +595,148 @@ export function AnalysisResults({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
-              <button
-                type="button"
-                onClick={onEditResubmit}
-                className="inline-flex items-center gap-1.5 rounded-editorial border border-hairline bg-canvas px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-alt"
-              >
-                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                Return to Editing
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleRunVerification()}
-                disabled={isVerifying}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:underline"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                Re-run Verification
-              </button>
+            {verification.duplicate_candidates.length > 0 && (
+              <div className="rounded-editorial border border-amber-700/35 bg-amber-500/10 p-4 dark:border-amber-400/40">
+                <h4 className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  Potential Duplicate Candidates (Human Review Required)
+                </h4>
+                <ul className="mt-2.5 space-y-2 text-xs text-ink">
+                  {verification.duplicate_candidates.map((cand) => (
+                    <li
+                      key={cand.reference_code}
+                      className="rounded-editorial border border-hairline bg-surface p-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-accent">
+                          {cand.reference_code}
+                        </span>
+                        <span className="text-muted-ink">
+                          {cand.city ?? "Unknown city"}
+                          {cand.locality ? ` · ${cand.locality}` : ""}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-medium text-ink">{cand.title}</p>
+                      <p className="mt-1 text-muted-ink">
+                        Reasons: {cand.similarity_reasons.join("; ")}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Stage 3: Save & Persist Report */}
+            <div className="border-t border-hairline pt-5">
+              {!savedReport ? (
+                <div className="space-y-3">
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={onEditResubmit}
+                        disabled={isSaving}
+                        className="inline-flex items-center gap-1.5 rounded-editorial border border-hairline bg-canvas px-4 py-2 text-xs font-medium text-ink transition-colors hover:bg-surface-alt disabled:opacity-60"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Return to Editing
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRunVerification()}
+                        disabled={isVerifying || isSaving}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium text-accent hover:underline disabled:opacity-60"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Re-run Verification
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveReport()}
+                      disabled={isSaving}
+                      className="inline-flex items-center justify-center gap-2 rounded-editorial bg-accent px-5 py-2.5 text-sm font-medium transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {isSaving ? (
+                        <>
+                          <Loader2
+                            className="h-4 w-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                          Saving Report...
+                        </>
+                      ) : (
+                        <>
+                          <Save className="h-4 w-4" aria-hidden="true" />
+                          Save &amp; Persist Report
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {saveError && (
+                    <div
+                      role="alert"
+                      className="flex flex-col gap-2 rounded-editorial border border-red-700/35 bg-red-500/10 p-3.5 text-xs text-red-800 dark:border-red-400/40 dark:text-red-300"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertCircle
+                          className="mt-0.5 h-4 w-4 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>{saveError}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveReport()}
+                        className="inline-flex items-center gap-1.5 self-start rounded-editorial border border-red-700/35 bg-surface px-3 py-1 text-xs font-medium text-ink hover:bg-surface-alt"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        Retry Save
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div
+                  role="status"
+                  className="space-y-3 rounded-editorial border border-forest/40 bg-forest/10 p-5 dark:border-lime/40 dark:bg-lime/10"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+                      <CheckCircle2
+                        className="h-4 w-4 text-accent"
+                        aria-hidden="true"
+                      />
+                      Report Persisted
+                    </span>
+                    <span className="font-mono text-sm font-semibold text-accent">
+                      {savedReport.report_reference}
+                    </span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted-ink">
+                    Saved with lifecycle status{" "}
+                    <span className="font-mono text-ink">
+                      {savedReport.status}
+                    </span>{" "}
+                    and deterministic status{" "}
+                    <span className="font-mono text-ink">
+                      {savedReport.verification_status}
+                    </span>
+                    . Saving a report records it in CivicBridge for human
+                    review; it does not mean a government department has
+                    received or accepted the report.
+                  </p>
+                  <Link
+                    to={`/reports/${savedReport.id}`}
+                    className="inline-flex items-center gap-1.5 rounded-editorial bg-accent px-4 py-2 text-xs font-medium"
+                  >
+                    View Saved Incident Dossier
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
         )}

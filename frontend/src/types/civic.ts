@@ -99,6 +99,93 @@ export interface VerifyReportPayload extends CivicAnalysisResponse {
   has_image?: boolean | null;
 }
 
+export type ReportLifecycleStatus =
+  | "draft"
+  | "needs_information"
+  | "awaiting_human_review"
+  | "in_review"
+  | "archived";
+
+export interface SafeEvidenceMetadata {
+  id: string;
+  original_filename: string;
+  mime_type: string;
+  file_size: number;
+  created_at: string;
+}
+
+export interface PersistedVerificationRecord {
+  id: string;
+  verification_status: DeterministicVerificationStatus;
+  overall_result: string;
+  explanation: string;
+  checks_performed: string[];
+  passed_checks: string[];
+  failed_checks: string[];
+  missing_information: string[];
+  inconsistencies: string[];
+  warnings: string[];
+  duplicate_candidates: DuplicateCandidateMatch[];
+  human_review_required: boolean;
+  created_at: string;
+}
+
+export interface ReportActivityItem {
+  id: string;
+  activity_type: string;
+  description: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface PersistedReportSummary {
+  id: string;
+  report_reference: string;
+  title: string;
+  description: string;
+  category: AnalysisCategory;
+  severity: AnalysisSeverity;
+  incident_type: string;
+  state: string | null;
+  city: string | null;
+  locality: string | null;
+  observed_at: string | null;
+  status: ReportLifecycleStatus;
+  verification_status: DeterministicVerificationStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PaginatedReportsResponse {
+  items: PersistedReportSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface PersistedReportDetail extends PersistedReportSummary {
+  ai_extraction: {
+    observations?: string[];
+    user_provided_facts?: string[];
+    visual_observations?: string[];
+    suggested_department?: SuggestedDepartment;
+    recommended_next_steps?: string[];
+    image_consistency?: ImageConsistency;
+    uncertainties?: string[];
+  };
+  evidence: SafeEvidenceMetadata[];
+  latest_verification: PersistedVerificationRecord | null;
+  activity: ReportActivityItem[];
+}
+
+export interface SignedEvidenceUrlResponse {
+  signed_url: string;
+  expires_in_seconds: number;
+  mime_type: string;
+  original_filename: string;
+}
+
 export interface AnalyzeReportPayload {
   description?: string;
   state?: string;

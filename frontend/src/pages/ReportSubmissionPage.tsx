@@ -521,6 +521,7 @@ export function ReportSubmissionPage() {
             result={analysisResult}
             observedAt={observationDate}
             hasImage={Boolean(photoFile)}
+            imageFile={photoFile}
             onEditResubmit={handleEditResubmit}
           />
         )}

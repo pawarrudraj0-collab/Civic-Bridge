@@ -4,7 +4,7 @@
 
 > Built for **PromptWars x In AI Era** (*"From Chaos to Action – The Gemini Life Bridge"*).
 >
-> **Live Deployed URL:** `https://<YOUR_CLOUD_RUN_URL>` *(Pending Cloud Run deploy)*
+> **Live Deployed URL:** https://civic-bridge-f5jl.onrender.com/
 
 CivicBridge is a civic intelligence platform for India that transforms messy, unstructured citizen incident reports—plain-language text, voice dictation (`en-IN`), and field photographs—into structured, deterministically verified, and human-review-ready civic dossiers.
 
@@ -14,7 +14,7 @@ CivicBridge is a civic intelligence platform for India that transforms messy, un
 
 | Stage | Capability in CivicBridge | Implementation |
 |---|---|---|
-| **Messy Unstructured Inputs** | Plain-language text, Web Speech voice dictation (`en-IN`), one-click sample presets, and drag-and-drop JPEG/PNG/WebP field photographs (≤ 5 MB) | `frontend/src/pages/ReportSubmissionPage.tsx` |
+| **Messy Unstructured Inputs** | Plain-language text, Web Speech voice dictation (`en-IN`), one-click sample presets, and client-side compressed JPEG/PNG/WebP field photographs (≤ 5 MB, auto-scaled ≤ 1280px) | `frontend/src/pages/ReportSubmissionPage.tsx`, `frontend/src/utils/imageCompression.ts` |
 | **Gemini 3.x Multimodal Extraction** | Extracts structured JSON (`category`, `incident_type`, `severity`, `user_provided_facts` vs. `visual_observations`, `missing_information`, `uncertainties`) with 3.x fallback cascade | `backend/app/services/gemini_service.py` |
 | **Deterministic Verification** | Pure-Python rule engine audits completeness, temporal/location consistency, visual relevance, and conservative duplicate candidates against stored DB records | `backend/app/services/verification.py`, `backend/app/services/duplicate_detection.py` |
 | **Summaries & Checklists** | Structured dossier summary + interactive **Recommended Field & Escalation Checklist** persisted in `localStorage` (`civicbridge_checklist_<id>`) | `frontend/src/pages/IncidentDetailsPage.tsx` |
@@ -28,7 +28,7 @@ CivicBridge is a civic intelligence platform for India that transforms messy, un
 ```mermaid
 flowchart LR
     Citizen["Citizen Browser<br/>React 18 + TS + Web Speech API"] -->|"multipart/form-data & JSON"| FastAPI["FastAPI Trusted Boundary<br/>SecurityHeaders + RateLimiter + Pydantic"]
-    FastAPI -->|"POST /api/reports/analyze"| Gemini["Google Gemini 3.x Cascade<br/>3-flash-preview -> 3.5-flash-lite -> 3.1-flash-lite -> 3.8-flash"]
+    FastAPI -->|"POST /api/reports/analyze"| Gemini["Google Gemini 3.x Cascade<br/>3.5-flash-lite -> 3.1-flash-lite -> 3-flash-preview -> 3.8-flash"]
     FastAPI -->|"POST /api/reports/verify"| Verifier["Deterministic Verification Engine<br/>+ Conservative Duplicate Detector"]
     FastAPI -->|"POST/GET/PATCH /api/reports"| Postgres["Supabase PostgreSQL (RLS)<br/>reports · evidence · verification_results · report_activity"]
     FastAPI -->|"Private Upload & 60s Signed URL"| Storage["Supabase Storage<br/>Private Bucket: civic-evidence"]
@@ -66,8 +66,8 @@ Copy `.env.example` to `.env` in the repository root (never commit `.env`):
 | Variable | Description | Default |
 |---|---|---|
 | `GEMINI_API_KEY` | Google Gemini API key (backend only) | `""` |
-| `GEMINI_MODEL` | Primary Gemini model (cascades to `gemini-3.5-flash-lite` / `3.1-flash-lite` / `3.8-flash`) | `gemini-3-flash-preview` |
-| `GEMINI_TIMEOUT_SECONDS` | Gemini request timeout (seconds) | `45` |
+| `GEMINI_MODEL` | Primary Gemini model (cascades to `gemini-3.1-flash-lite` / `3-flash-preview` / `3.8-flash`) | `gemini-3.5-flash-lite` |
+| `GEMINI_TIMEOUT_SECONDS` | Gemini request timeout (seconds) | `12` |
 | `SUPABASE_URL` | Supabase project HTTPS URL (backend only) | `""` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key (backend only) | `""` |
 | `SUPABASE_STORAGE_BUCKET` | Private Supabase Storage bucket name | `civic-evidence` |

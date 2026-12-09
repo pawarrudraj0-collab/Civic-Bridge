@@ -20,6 +20,7 @@ import { AnalysisResults } from "../components/AnalysisResults";
 import { INDIAN_STATES } from "../data/demoReports";
 import { analyzeReport } from "../services/api";
 import type { CivicAnalysisResponse } from "../types/civic";
+import { compressImageIfNeeded } from "../utils/imageCompression";
 
 const ACCEPTED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -216,7 +217,7 @@ export function ReportSubmissionPage() {
     }
   };
 
-  const handleSelectedFile = (file: File | undefined) => {
+  const handleSelectedFile = async (file: File | undefined) => {
     if (!file) return;
 
     if (
@@ -239,25 +240,27 @@ export function ReportSubmissionPage() {
       return;
     }
 
-    if (photoPreviewUrl) {
-      URL.revokeObjectURL(photoPreviewUrl);
-    }
+    const preparedFile = await compressImageIfNeeded(file);
 
-    const previewUrl = URL.createObjectURL(file);
-    setPhotoFile(file);
-    setPhotoPreviewUrl(previewUrl);
+    setPhotoPreviewUrl((prevUrl) => {
+      if (prevUrl) {
+        URL.revokeObjectURL(prevUrl);
+      }
+      return URL.createObjectURL(preparedFile);
+    });
+    setPhotoFile(preparedFile);
     setErrors((prev) => ({ ...prev, photo: undefined, submission: undefined }));
   };
 
   const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
-    handleSelectedFile(event.target.files?.[0]);
+    void handleSelectedFile(event.target.files?.[0]);
     event.target.value = "";
   };
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
-    handleSelectedFile(event.dataTransfer.files?.[0]);
+    void handleSelectedFile(event.dataTransfer.files?.[0]);
   };
 
   const removePhoto = () => {

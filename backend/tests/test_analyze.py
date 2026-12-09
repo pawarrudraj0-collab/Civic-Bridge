@@ -79,7 +79,7 @@ def _make_mock_client(response_obj: object | None = None, side_effect: Exception
 def _settings(api_key: str | None = "test-only-placeholder") -> Settings:
     return Settings(
         GEMINI_API_KEY=api_key,
-        GEMINI_MODEL="gemini-3-flash-preview",
+        GEMINI_MODEL="gemini-3.5-flash-lite",
         GEMINI_TIMEOUT_SECONDS=5.0,
     )
 
@@ -284,7 +284,7 @@ def test_gemini_timeout_returns_503() -> None:
     mock_client.models.generate_content.side_effect = slow_generate
     short_timeout_settings = Settings(
         GEMINI_API_KEY="test-key",
-        GEMINI_MODEL="gemini-3-flash-preview",
+        GEMINI_MODEL="gemini-3.5-flash-lite",
         GEMINI_TIMEOUT_SECONDS=0.05,
     )
     service = GeminiExtractionService(
@@ -364,8 +364,8 @@ def test_gemini_deadline_exceeded_504_returns_503_timeout() -> None:
     assert response.json()["error"]["code"] == "AI_TIMEOUT"
 
 
-def test_gemini_504_triggers_fallback_to_35_flash_lite() -> None:
-    """Primary model 504 DEADLINE_EXCEEDED retries with gemini-3.5-flash-lite and succeeds."""
+def test_gemini_504_triggers_fallback_to_31_flash_lite() -> None:
+    """Primary model 504 DEADLINE_EXCEEDED retries with gemini-3.1-flash-lite and succeeds."""
     api_err = genai_errors.ServerError(
         504,
         {"error": {"code": 504, "message": "Deadline expired", "status": "DEADLINE_EXCEEDED"}},
@@ -394,8 +394,8 @@ def test_gemini_504_triggers_fallback_to_35_flash_lite() -> None:
     assert mock_client.models.generate_content.call_count == 2
     first_model = mock_client.models.generate_content.call_args_list[0].kwargs["model"]
     second_model = mock_client.models.generate_content.call_args_list[1].kwargs["model"]
-    assert first_model == "gemini-3-flash-preview"
-    assert second_model == "gemini-3.5-flash-lite"
+    assert first_model == "gemini-3.5-flash-lite"
+    assert second_model == "gemini-3.1-flash-lite"
 
 
 def test_analyze_with_actual_webp_payload_and_location_succeeds() -> None:
@@ -489,7 +489,7 @@ def test_gemini_invalid_argument_400_returns_structured_400() -> None:
 
 
 def test_gemini_three_model_cascade_on_503_spikes() -> None:
-    """When first two models return 503 UNAVAILABLE, cascade succeeds on gemini-3.1-flash-lite."""
+    """When first two models return 503 UNAVAILABLE, cascade succeeds on gemini-3-flash-preview."""
     api_503 = genai_errors.ServerError(
         503,
         {"error": {"code": 503, "message": "Service unavailable", "status": "UNAVAILABLE"}},
@@ -521,7 +521,7 @@ def test_gemini_three_model_cascade_on_503_spikes() -> None:
         c.kwargs["model"] for c in mock_client.models.generate_content.call_args_list
     ]
     assert called_models == [
-        "gemini-3-flash-preview",
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
+        "gemini-3-flash-preview",
     ]

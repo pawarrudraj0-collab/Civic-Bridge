@@ -1,138 +1,132 @@
-# CivicBridge
+# CivicBridge — From Civic Chaos to Verified Action
 
-**From civic chaos to verified action.**
+> **Track:** PromptWars × MACBEASE Hackathon — *"From Chaos to Action – The Gemini Life Bridge"*  
+> **Live Deployed Application:** [https://civic-bridge-f5jl.onrender.com/](https://civic-bridge-f5jl.onrender.com/)  
+> **API Health Endpoint:** [https://civic-bridge-f5jl.onrender.com/api/health](https://civic-bridge-f5jl.onrender.com/api/health)  
+> **GitHub Repository:** [https://github.com/pawarrudraj0-collab/Civic-Bridge](https://github.com/pawarrudraj0-collab/Civic-Bridge)
 
-> Built for **PromptWars x In AI Era** (*"From Chaos to Action – The Gemini Life Bridge"*).
->
-> **Live Deployed URL:** https://civic-bridge-f5jl.onrender.com/
+![FastAPI](https://img.shields.io/badge/Backend-FastAPI%20%2B%20Pydantic%20v2-009688?style=flat-square)
+![React](https://img.shields.io/badge/Frontend-React%2018%20%2B%20TypeScript-3178C6?style=flat-square)
+![Google Gemini](https://img.shields.io/badge/AI-Google%20Gemini%203.x%20Cascade-4285F4?style=flat-square)
+![Supabase](https://img.shields.io/badge/Database%20%26%20Storage-Supabase%20PostgreSQL%20%2B%20RLS-3ECF8E?style=flat-square)
+![Pytest](https://img.shields.io/badge/Tests-49%2F49%20Pytest%20Passing-526B43?style=flat-square)
+![Docker](https://img.shields.io/badge/Container-Multi--Stage%20Docker-2496ED?style=flat-square)
 
-CivicBridge is a civic intelligence platform for India that transforms messy, unstructured citizen incident reports—plain-language text, voice dictation (`en-IN`), and field photographs—into structured, deterministically verified, and human-review-ready civic dossiers.
+CivicBridge is an editorial civic intelligence platform for India that transforms messy, unstructured citizen inputs—plain-language rants, `en-IN` browser voice dictation, and field photographs—into structured, deterministically verified, and human-review-ready civic dossiers. It strictly separates **AI extraction** from **deterministic rule verification** and **official government confirmation**, never claiming municipal endorsement or automated filing.
 
 ---
 
-## Problem Statement Alignment
+## 1. Problem Statement Alignment (*"From Chaos to Action"*)
 
-| Stage | Capability in CivicBridge | Implementation |
+Citizens reporting civic hazards (potholes, open drains, garbage dumps, broken streetlights, waterlogging) rarely write clean, structured tickets. CivicBridge bridges unstructured real-world chaos into four concrete, verifiable outputs:
+
+| Problem Statement Stage | Deliverable & Capability | Exact Implementation Files |
 |---|---|---|
-| **Messy Unstructured Inputs** | Plain-language text, Web Speech voice dictation (`en-IN`), one-click sample presets, and client-side compressed JPEG/PNG/WebP field photographs (≤ 5 MB, auto-scaled ≤ 1280px) | `frontend/src/pages/ReportSubmissionPage.tsx`, `frontend/src/utils/imageCompression.ts` |
-| **Gemini 3.x Multimodal Extraction** | Extracts structured JSON (`category`, `incident_type`, `severity`, `user_provided_facts` vs. `visual_observations`, `missing_information`, `uncertainties`) with 3.x fallback cascade | `backend/app/services/gemini_service.py` |
-| **Deterministic Verification** | Pure-Python rule engine audits completeness, temporal/location consistency, visual relevance, and conservative duplicate candidates against stored DB records | `backend/app/services/verification.py`, `backend/app/services/duplicate_detection.py` |
-| **Summaries & Checklists** | Structured dossier summary + interactive **Recommended Field & Escalation Checklist** persisted in `localStorage` (`civicbridge_checklist_<id>`) | `frontend/src/pages/IncidentDetailsPage.tsx` |
-| **Explicit Civic Alerts** | High-severity **PUBLIC HAZARD ALERT** banners (on `/dashboard` & `/reports/:id`) and **DUPLICATE / CLUSTER ALERT** callouts | `frontend/src/pages/IncidentDetailsPage.tsx`, `frontend/src/pages/DashboardPage.tsx` |
-| **Escalation Forms & Routing** | Smart city/category routing (VVMC, BMC, BBMP, PMC, MCD, GCC, GHMC, CPGRAMS fallback), **Copy Civic Escalation Notice**, `mailto:` dispatch, and Print/PDF export | `frontend/src/utils/civicRouting.ts`, `frontend/src/pages/IncidentDetailsPage.tsx` |
+| **Messy Unstructured Inputs** | Free-text descriptions, browser-native Web Speech voice dictation (`en-IN`), one-click sample messy presets, and client-side compressed JPEG/PNG/WebP photos (≤ 5 MB, auto-scaled ≤ 1280 px) | [`frontend/src/pages/ReportSubmissionPage.tsx`](frontend/src/pages/ReportSubmissionPage.tsx), [`frontend/src/utils/imageCompression.ts`](frontend/src/utils/imageCompression.ts) |
+| **Structured Summaries** | Gemini 3.x multimodal extraction produces strict JSON (`category`, `incident_type`, `severity`, `title`, `description`, `suggested_department`) separating `user_provided_facts` from `visual_observations` | [`backend/app/services/gemini_service.py`](backend/app/services/gemini_service.py), [`backend/app/schemas/report.py`](backend/app/schemas/report.py) |
+| **Synced Action Checklists** | Interactive **Recommended Field & Escalation Checklist** persisted per report in `localStorage` (`civicbridge_checklist_<id>`); checked state (`[x]` / `[ ]`) syncs live into copied notices and email dispatches | [`frontend/src/pages/IncidentDetailsPage.tsx`](frontend/src/pages/IncidentDetailsPage.tsx), [`frontend/src/components/AnalysisResults.tsx`](frontend/src/components/AnalysisResults.tsx) |
+| **Public Hazard & Duplicate Alerts** | Prominent **PUBLIC HAZARD ALERT** banners on `high`/`critical` incidents and **DUPLICATE / CLUSTER ALERT** callouts when conservative similarity detects existing DB matches | [`frontend/src/pages/IncidentDetailsPage.tsx`](frontend/src/pages/IncidentDetailsPage.tsx), [`frontend/src/pages/DashboardPage.tsx`](frontend/src/pages/DashboardPage.tsx), [`backend/app/services/duplicate_detection.py`](backend/app/services/duplicate_detection.py) |
+| **Municipal Escalation Forms & PDF Dossiers** | Smart city/category routing (VVMC, BMC, BBMP, PMC, MCD, GCC, GHMC, plus India-wide CPGRAMS fallback), **Copy Civic Escalation Notice**, pre-filled `mailto:` dispatch (unlocked only after verification), and Print / Save PDF dossier | [`frontend/src/utils/civicRouting.ts`](frontend/src/utils/civicRouting.ts), [`frontend/src/pages/IncidentDetailsPage.tsx`](frontend/src/pages/IncidentDetailsPage.tsx) |
 
 ---
 
-## Architecture
+## 2. System Architecture & 4-Stage Verification Pipeline
 
 ```mermaid
 flowchart LR
-    Citizen["Citizen Browser<br/>React 18 + TS + Web Speech API"] -->|"multipart/form-data & JSON"| FastAPI["FastAPI Trusted Boundary<br/>SecurityHeaders + RateLimiter + Pydantic"]
-    FastAPI -->|"POST /api/reports/analyze"| Gemini["Google Gemini 3.x Cascade<br/>3.5-flash-lite -> 3.1-flash-lite -> 3-flash-preview -> 3.8-flash"]
-    FastAPI -->|"POST /api/reports/verify"| Verifier["Deterministic Verification Engine<br/>+ Conservative Duplicate Detector"]
-    FastAPI -->|"POST/GET/PATCH /api/reports"| Postgres["Supabase PostgreSQL (RLS)<br/>reports · evidence · verification_results · report_activity"]
-    FastAPI -->|"Private Upload & 60s Signed URL"| Storage["Supabase Storage<br/>Private Bucket: civic-evidence"]
+    Input["Messy Citizen Input<br/>Text / en-IN Voice / Compressed Image"] --> Boundary["Security & Validation Boundary<br/>Magic-Byte Check, Rate Limiter, Security Headers"]
+    Boundary -->|"POST /api/reports/analyze"| Gemini["Gemini 3.x Flash-Lite Cascade<br/>gemini-3.5-flash-lite -> 3.1-flash-lite -> 3-flash-preview -> 3.8-flash"]
+    Gemini -->|"POST /api/reports/verify"| Verifier["Deterministic Python Verification Engine<br/>8 Rule-Based Checks + Conservative Duplicate Check"]
+    Verifier --> Outputs["Verified Citizen Outputs<br/>Summaries, Synced Checklists, Hazard Alerts, Municipal Routing & PDF"]
+    Verifier -->|"POST /api/reports"| DB["Supabase Persistence<br/>PostgreSQL (RLS) + Private Storage (60s Signed URLs)"]
 ```
 
----
-
-## Tech Stack
-
-- **Frontend:** React 18, TypeScript (strict mode), Vite, Tailwind CSS, React Router, Lucide React
-- **Backend:** Python, FastAPI, Pydantic v2, Uvicorn, `google-genai`, `supabase`
-- **Database & Private Storage:** Supabase PostgreSQL (RLS enabled on all 4 tables) + private `civic-evidence` bucket
-- **Container & Deployment:** Multi-stage `Dockerfile` (Node 22 frontend build → Python 3.12-slim serving `/api/*` and compiled SPA on `0.0.0.0:$PORT`) targeting Google Cloud Run
+### Pipeline Stages
+1. **Ingress & Validation (`POST /api/reports/analyze`)**: Validates text lengths, `observed_at` ISO format, and genuine JPEG/PNG/WebP magic-byte signatures in memory (≤ 5 MB) without writing temporary files to disk.
+2. **Multimodal Extraction**: Runs the low-latency Gemini 3.x Flash-Lite cascade with `response_mime_type="application/json"` and `response_schema=CivicAnalysisResponse`.
+3. **Deterministic Verification (`POST /api/reports/verify`)**: Executes 8 pure-Python rules in [`backend/app/services/verification.py`](backend/app/services/verification.py) (`incident_category_check`, `description_completeness_check`, `location_state_city_check`, `location_locality_check`, `observation_date_check`, `image_relevance_check`, `information_consistency_check`, and `duplicate_candidate_check`) plus database-backed candidate matching in [`backend/app/services/duplicate_detection.py`](backend/app/services/duplicate_detection.py).
+4. **Persistence & Sanitized Lifecycle (`POST /api/reports`, `GET /api/reports`, `PATCH /api/reports/{id}/status`)**: Generates collision-safe `CB-YYYY-XXXXXXXX` references, stores immutable verification history and activity timelines in PostgreSQL, and uploads evidence to the private `civic-evidence` bucket with rollback cleanup on partial failure.
 
 ---
 
-## Security & Privacy Controls
+## 3. AI / Gemini Engineering & Hallucination Guardrails
 
-| Control | Description | File Path |
+CivicBridge treats Gemini as a **structured extraction engine—never an authority of truth**:
+
+- **Low-Latency Gemini 3.x Fallback Cascade** ([`backend/app/services/gemini_service.py`](backend/app/services/gemini_service.py), [`backend/app/core/config.py`](backend/app/core/config.py)): Defaults to `gemini-3.5-flash-lite` (`12s` per-attempt timeout) and automatically cascades on `429`, `503`, `504`, or timeout with `0.25s` backoff through `["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-3.8-flash"]`.
+- **Strict Pydantic Schema Enforcement** ([`backend/app/schemas/report.py`](backend/app/schemas/report.py)): Forces structured JSON output validated by Pydantic v2 before anything reaches the frontend or verifier; malformed AI payloads return a sanitized `422` error envelope.
+- **Epistemic Separation & Anti-Hallucination Rules**:
+  - Explicitly separates **`user_provided_facts`** (what the citizen wrote) from **`visual_observations`** (what is visible in the photo), **`missing_information`**, and **`uncertainties`**.
+  - Prompt rules forbid inventing addresses/coordinates from photos, claiming image authenticity, or assuming government submission.
+  - Prompt-injection defense wraps citizen text inside `<untrusted_citizen_report>` tags and instructs the model to ignore embedded system-override attempts.
+- **Deterministic Gating Isolation**: Even when Gemini extracts fields cleanly, only `DeterministicVerificationEngine` determines `evidence_sufficient`, `needs_information`, or `unverified`—and `human_review_required` remains `true` on every verified report.
+
+---
+
+## 4. Security & Privacy Architecture (Zero-Trust Controls)
+
+| Security Control | Implementation Details | Exact File Path |
 |---|---|---|
-| **Pure ASGI Security Headers** | Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy: camera=(), microphone=(self), geolocation=()`, and strict CSP | `backend/app/core/security.py` |
-| **Per-IP Rate Limiting** | Sliding-window limiter (`429 RATE_LIMIT_EXCEEDED`) on `/api/reports/analyze`, `/api/reports/verify`, and `POST /api/reports` | `backend/app/core/rate_limit.py` |
-| **Magic-Byte Image Validation** | Inspects genuine JPEG/PNG/WebP file signatures in memory (≤ 5 MB) without trusting extensions or writing temp files | `backend/app/api/routes/reports.py` |
-| **Row Level Security (RLS)** | Enabled on `reports`, `evidence`, `verification_results`, and `report_activity`; explicit `service_role` grants only | `database/schema.sql` |
-| **Private Evidence & Signed URLs** | Private `civic-evidence` bucket, backend UUID storage paths, stripped `storage_path` in public responses, 60s signed URLs | `backend/app/services/storage.py`, `backend/app/services/report_repository.py` |
-| **Prompt-Injection & Error Safety** | `<untrusted_citizen_report>` delimiting + strict epistemic rules + sanitized JSON error envelopes (no raw stack traces) | `backend/app/services/gemini_service.py`, `backend/app/core/exceptions.py` |
-| **Safe Lifecycle Transitions** | `PATCH /api/reports/{id}/status` enforces non-authoritative allowlist and blocks `officially_verified` / `resolved` | `backend/app/schemas/report.py` |
+| **Server-Side Secret Isolation** | `GEMINI_API_KEY` and `SUPABASE_SERVICE_ROLE_KEY` are loaded exclusively on the backend; zero `VITE_*` secret exposure in React or `frontend/dist/` | [`backend/app/core/config.py`](backend/app/core/config.py) |
+| **Private Evidence & 60s Signed URLs** | Evidence uploads to private bucket `civic-evidence` under backend UUID paths; `storage_path` is stripped from public API responses and served only via short-lived 60s signed URLs | [`backend/app/services/storage.py`](backend/app/services/storage.py), [`backend/app/services/report_repository.py`](backend/app/services/report_repository.py) |
+| **Magic-Byte Validation & Client EXIF Strip** | Backend validates genuine JPEG/PNG/WebP binary signatures in memory (≤ 5 MB); frontend `<canvas>` compression re-encodes oversized images (> 500 KB / > 1280 px), stripping EXIF camera/GPS metadata | [`backend/app/api/routes/reports.py`](backend/app/api/routes/reports.py), [`frontend/src/utils/imageCompression.ts`](frontend/src/utils/imageCompression.ts) |
+| **Sliding-Window IP Rate Limiting** | Per-IP sliding-window limiter returns `429 RATE_LIMIT_EXCEEDED` on `/api/reports/analyze`, `/api/reports/verify`, and `POST /api/reports` | [`backend/app/core/rate_limit.py`](backend/app/core/rate_limit.py) |
+| **Pure ASGI Security Headers** | Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(self), geolocation=()`, and strict `Content-Security-Policy` (TLS/HSTS handled at Render / Cloud Run edge) | [`backend/app/core/security.py`](backend/app/core/security.py) |
+| **Row Level Security (RLS)** | RLS enabled on `reports`, `evidence`, `verification_results`, and `report_activity` with explicit `service_role` grants only | [`database/schema.sql`](database/schema.sql) |
+| **Safe Lifecycle & XSS-Free UI** | `PATCH /api/reports/{id}/status` blocks `officially_verified` / `resolved` transitions; React uses zero `dangerouslySetInnerHTML` and `rel="noopener noreferrer"` on all external municipal links | [`backend/app/schemas/report.py`](backend/app/schemas/report.py), [`frontend/src/pages/IncidentDetailsPage.tsx`](frontend/src/pages/IncidentDetailsPage.tsx) |
 
 ---
 
-## Environment Variables
+## 5. Code Quality, Automated Testing & Production Deployment
 
-Copy `.env.example` to `.env` in the repository root (never commit `.env`):
+### Verification Metrics
+- **Backend (`pytest -v`)**: **49 / 49 passing** covering multimodal text/image/WebP extraction, malformed input & error envelopes, Gemini 3.x fallback cascade, 8-rule deterministic verification, duplicate detection, Supabase persistence/rollback, status transition locks, rate limiting, and security headers.
+- **Frontend**: **0 TypeScript errors** (`npm run typecheck`), **0 ESLint warnings/errors** (`npm run lint`), and clean Vite production bundle (`npm run build`).
+
+### Multi-Stage Docker Architecture
+[`Dockerfile`](Dockerfile) builds the React + Vite frontend (`Node 22`), installs Python dependencies (`Python 3.12-slim`), copies `frontend/dist` into FastAPI's `static/` directory, and runs Uvicorn on `0.0.0.0:$PORT` (default `8080`) as a single full-stack container for Render and Google Cloud Run.
+
+### Local Development Quickstart
+
+1. **Configure Supabase**: Run [`database/schema.sql`](database/schema.sql) in your Supabase SQL Editor to create the 4 RLS-protected tables and private `civic-evidence` bucket.
+2. **Configure Environment**: Copy `.env.example` to `.env` in the repo root and set `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` (never commit `.env`).
 
 | Variable | Description | Default |
 |---|---|---|
 | `GEMINI_API_KEY` | Google Gemini API key (backend only) | `""` |
-| `GEMINI_MODEL` | Primary Gemini model (cascades to `gemini-3.1-flash-lite` / `3-flash-preview` / `3.8-flash`) | `gemini-3.5-flash-lite` |
-| `GEMINI_TIMEOUT_SECONDS` | Gemini request timeout (seconds) | `12` |
+| `GEMINI_MODEL` | Primary Gemini model | `gemini-3.5-flash-lite` |
+| `GEMINI_TIMEOUT_SECONDS` | Per-attempt Gemini request timeout (seconds) | `12` |
 | `SUPABASE_URL` | Supabase project HTTPS URL (backend only) | `""` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key (backend only) | `""` |
 | `SUPABASE_STORAGE_BUCKET` | Private Supabase Storage bucket name | `civic-evidence` |
 | `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:5173,http://127.0.0.1:5173` |
-| `PORT` | Server port (injected by Cloud Run) | `8080` |
+| `PORT` | HTTP server port | `8080` |
 
----
-
-## Local Development & Verification
-
-### 1. Database Setup (Supabase)
-Run [database/schema.sql](database/schema.sql) in your **Supabase Dashboard → SQL Editor** to create the 4 tables, indexes, `updated_at` trigger, RLS policies, `service_role` grants, and private `civic-evidence` bucket.
-
-### 2. Backend
+3. **Run Backend & Frontend**:
 ```bash
+# Terminal 1 — Backend
 cd backend
 python -m venv .venv
-# Windows PowerShell: .venv\Scripts\Activate.ps1
-# macOS/Linux:        source .venv/bin/activate
+# Windows: .venv\Scripts\Activate.ps1 | macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
-```
 
-### 3. Frontend
-```bash
+# Terminal 2 — Frontend
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` (proxies `/api` to `http://127.0.0.1:8000` when `VITE_API_BASE_URL` is unset).
 
-### 4. Automated Tests & Checks
+4. **Run All Automated Checks**:
 ```bash
-# Backend (unit + mocked integration tests)
 cd backend && pytest -v
-
-# Frontend
-cd frontend && npm run typecheck && npm run lint && npm run build
+cd ../frontend && npm run typecheck && npm run lint && npm run build
 ```
 
 ---
 
-## Google Cloud Run Deployment
+## 6. Honest Scope & Limitations
 
-Build and deploy the single full-stack container from Google Cloud Shell (or a machine with `gcloud` / Docker):
-
-```bash
-# 1. Build container image in Cloud Build
-gcloud builds submit --tag gcr.io/<YOUR_PROJECT_ID>/civicbridge .
-
-# 2. Deploy to Cloud Run
-gcloud run deploy civicbridge \
-  --image gcr.io/<YOUR_PROJECT_ID>/civicbridge \
-  --platform managed \
-  --region asia-south1 \
-  --allow-unauthenticated \
-  --port 8080 \
-  --set-env-vars "APP_ENV=production,GEMINI_MODEL=gemini-3-flash-preview,SUPABASE_STORAGE_BUCKET=civic-evidence" \
-  --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest,SUPABASE_URL=SUPABASE_URL:latest,SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:latest"
-```
-
----
-
-## Honest Scope & Known Limitations
-
-- **Anonymous citizen intake:** User accounts and moderator authentication are intentionally out of scope for this phase; status transitions are locked to non-authoritative states.
-- **Human review required:** AI extraction and deterministic checks assist triage; they do not guarantee physical authenticity or official municipal acknowledgment.
-- **In-memory rate limiting:** The lightweight per-IP rate limiter runs per container instance; distributed Redis rate limiting can be added for multi-instance scale.
+- **No Fake Authority Claims**: CivicBridge prepares citizen dossiers and routes them to public municipal portals; it does not auto-submit to government APIs or verify physical authenticity.
+- **Anonymous Intake**: User accounts and moderator login are intentionally out of scope for this phase; `officially_verified` and `resolved` status transitions are disabled at the API boundary.
+- **Single-Instance Rate Limiter**: The sliding-window IP rate limiter runs in-memory per container; multi-instance deployments should back it with Redis.

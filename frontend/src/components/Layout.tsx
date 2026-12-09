@@ -23,7 +23,7 @@ export function Layout({ children }: { children: ReactNode }) {
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-40 border-b border-hairline bg-canvas/95 backdrop-blur-sm print:hidden">
+      <header className="sticky top-0 z-40 border-b border-hairline bg-[var(--cb-canvas)]/[0.98] backdrop-blur-md print:hidden">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-6">
             <Link

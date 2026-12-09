@@ -371,6 +371,11 @@ export function DashboardPage() {
                     <span className="font-mono uppercase text-muted-ink">
                       {report.category.replace("_", " ")}
                     </span>
+                    {report.severity === "high" && (
+                      <span className="rounded-editorial border border-red-700/35 bg-red-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-red-800 dark:border-red-400/40 dark:text-red-300">
+                        Public Hazard Alert
+                      </span>
+                    )}
                   </div>
                   <h2 className="mt-1.5 font-semibold text-ink">
                     {report.title}

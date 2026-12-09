@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Building2,
   Calendar,
@@ -7,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   ClipboardCopy,
+  Copy,
   ExternalLink,
   ListChecks,
   Mail,
@@ -93,6 +95,23 @@ export function IncidentDetailsPage() {
     return () => controller.abort();
   }, [loadDetail]);
 
+  useEffect(() => {
+    if (!id) return;
+    try {
+      const saved = window.localStorage.getItem(`civicbridge_checklist_${id}`);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Record<number, boolean>;
+        if (parsed && typeof parsed === "object") {
+          setCheckedSteps(parsed);
+          return;
+        }
+      }
+    } catch {
+      // Ignore malformed localStorage entries
+    }
+    setCheckedSteps({});
+  }, [id]);
+
   const handleLoadEvidence = async () => {
     if (!id) return;
     setIsLoadingEvidence(true);
@@ -163,6 +182,16 @@ export function IncidentDetailsPage() {
   const actionSteps = ai.recommended_next_steps ?? [];
   const isChecklistUnlocked =
     report.verification_status === "evidence_sufficient";
+  const completedChecklistCount = actionSteps.filter(
+    (_, idx) => Boolean(checkedSteps[idx]),
+  ).length;
+  const isHighHazard =
+    report.severity.toLowerCase() === "high" ||
+    report.severity.toLowerCase() === "critical";
+  const duplicateCandidates = ver?.duplicate_candidates ?? [];
+  const hasDuplicateAlert =
+    duplicateCandidates.length > 0 ||
+    Boolean(ver?.failed_checks.includes("duplicate_candidate_check"));
   const municipalRoute = resolveMunicipalRoute(
     report.category,
     report.city,
@@ -171,7 +200,18 @@ export function IncidentDetailsPage() {
   );
 
   const toggleStep = (idx: number) => {
-    setCheckedSteps((prev) => ({ ...prev, [idx]: !prev[idx] }));
+    setCheckedSteps((prev) => {
+      const next = { ...prev, [idx]: !prev[idx] };
+      try {
+        window.localStorage.setItem(
+          `civicbridge_checklist_${report.id}`,
+          JSON.stringify(next),
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
   };
 
   const buildEscalationNotice = (): string => {
@@ -188,8 +228,10 @@ export function IncidentDetailsPage() {
         : "- None recorded";
     const steps =
       actionSteps.length > 0
-        ? actionSteps.map((s, i) => `${i + 1}. ${s}`).join("\n")
-        : "1. Conduct ward-level site inspection";
+        ? actionSteps
+            .map((s, i) => `${i + 1}. [${checkedSteps[i] ? "x" : " "}] ${s}`)
+            .join("\n")
+        : "1. [ ] Conduct ward-level site inspection";
 
     return [
       "CIVIC ESCALATION NOTICE (CITIZEN DOSSIER)",
@@ -200,7 +242,7 @@ export function IncidentDetailsPage() {
       `Observation Date: ${report.observed_at ?? "Not provided"}`,
       `Submitted At: ${new Date(report.created_at).toISOString()}`,
       `Deterministic Verification Status: ${report.verification_status} (${ver?.overall_result ?? "Pending"})`,
-      `Suggested Department (Unconfirmed): ${ai.suggested_department?.name ?? "Relevant local municipal authority"}`,
+      `Routed Authority: ${municipalRoute.authorityName} — ${municipalRoute.departmentName}`,
       "",
       "Citizen-Reported Description:",
       report.description,
@@ -211,7 +253,7 @@ export function IncidentDetailsPage() {
       "AI Visual Observations:",
       visual,
       "",
-      "Recommended Action Checklist:",
+      `Recommended Field & Escalation Checklist (${completedChecklistCount}/${actionSteps.length} completed):`,
       steps,
       "",
       "DISCLAIMER: CivicBridge is an independent civic intelligence tool. This notice summarizes citizen-submitted data and deterministic completeness checks; it is NOT an official municipal filing or government confirmation.",
@@ -283,6 +325,72 @@ export function IncidentDetailsPage() {
           </span>
         </div>
       </div>
+
+      {/* Explicit Civic Alerts: Public Hazard & Duplicate / Cluster */}
+      {(isHighHazard || hasDuplicateAlert) && (
+        <div className="mt-6 space-y-3">
+          {isHighHazard && (
+            <div
+              role="alert"
+              className="flex items-start gap-3 rounded-editorial border border-red-700/40 bg-red-500/10 p-4 text-xs dark:border-red-400/40"
+            >
+              <AlertTriangle
+                className="mt-0.5 h-4 w-4 shrink-0 text-red-700 dark:text-red-400"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="font-mono text-xs font-semibold uppercase tracking-wider text-red-800 dark:text-red-300">
+                  PUBLIC HAZARD ALERT · Severity: {report.severity.toUpperCase()}
+                </p>
+                <p className="mt-1 leading-relaxed text-ink">
+                  This dossier is flagged as a high-severity {report.incident_type}{" "}
+                  hazard
+                  {report.locality || report.city
+                    ? ` near ${[report.locality, report.city].filter(Boolean).join(", ")}`
+                    : ""}
+                  . Prioritize human triage and on-site safety precautions;
+                  verification reflects completeness, not official confirmation.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {hasDuplicateAlert && (
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-editorial border border-amber-700/40 bg-amber-500/10 p-4 text-xs dark:border-amber-400/40"
+            >
+              <Copy
+                className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
+                aria-hidden="true"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="font-mono text-xs font-semibold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                  DUPLICATE / CLUSTER ALERT · Human Review Required
+                </p>
+                {duplicateCandidates.length > 0 ? (
+                  <ul className="mt-2 space-y-1.5 text-ink">
+                    {duplicateCandidates.map((cand) => (
+                      <li key={cand.reference_code}>
+                        <span className="font-mono font-semibold text-accent">
+                          {cand.reference_code}
+                        </span>{" "}
+                        — {cand.title} (
+                        {cand.similarity_reasons.join("; ")})
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-1 text-muted-ink">
+                    Duplicate candidate check flagged potential overlap; review
+                    related ward reports before escalation.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Four-Layer Epistemic Separation Banner */}
       <section
@@ -501,15 +609,20 @@ export function IncidentDetailsPage() {
 
           {/* 3. Verified Action Checklist & Escalation Notice */}
           <section className="rounded-editorial border border-hairline bg-surface p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
               <div>
-                <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
+                <div className="flex flex-wrap items-center gap-2 font-mono text-xs uppercase tracking-wider text-accent">
                   <ListChecks className="h-4 w-4" aria-hidden="true" />
-                  Action Checklist &amp; Escalation Notice
+                  Recommended Field &amp; Escalation Checklist
+                  {actionSteps.length > 0 && (
+                    <span className="rounded-editorial border border-hairline bg-canvas px-2 py-0.5 text-[11px] text-ink">
+                      {completedChecklistCount} / {actionSteps.length} completed
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 text-xs text-muted-ink">
                   {isChecklistUnlocked
-                    ? "Verification checks passed — action checklist unlocked for human review and citizen escalation."
+                    ? "Verification checks passed — checklist unlocked for human review and citizen escalation."
                     : "Checklist is gated for review until missing or conflicting evidence is resolved."}
                 </p>
               </div>
@@ -517,7 +630,8 @@ export function IncidentDetailsPage() {
               <button
                 type="button"
                 onClick={() => void handleCopyEscalationNotice()}
-                className="inline-flex items-center gap-1.5 rounded-editorial bg-accent px-3.5 py-2 text-xs font-medium transition-opacity hover:opacity-90"
+                aria-label="Copy Civic Escalation Notice to clipboard"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-editorial bg-accent px-3.5 py-2 text-xs font-medium transition-opacity hover:opacity-90"
               >
                 {copiedNotice ? (
                   <>
@@ -532,6 +646,13 @@ export function IncidentDetailsPage() {
                 )}
               </button>
             </div>
+
+            <p className="mt-3 text-[11px] text-muted-ink">
+              Use &ldquo;Copy Civic Escalation Notice&rdquo; to paste this
+              verified dossier (including your checked checklist items) directly
+              into the official municipal portal complaint box or attach it to
+              an email.
+            </p>
 
             {copyError && (
               <p role="alert" className="mt-3 text-xs text-red-700 dark:text-red-400">
